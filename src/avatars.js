@@ -61,9 +61,45 @@ function smoothClosed(ctx, P) {
 
 /** Face outline dots, in head-relative terms (r = along "right", u = along "up"). */
 function outline(f, topo) {
+  if (f._outline?.topo === topo) return f._outline.o; // once per frame
   const [cx, cy] = centroid(f.pts, topo.faceOval);
-  const pts = topo.faceOval.map((id) => {
+  // The face-outline dots, then grown outward wherever any other dot sticks out past them: when you turn,
+  // your nose (and lips, brow) pokes past the outline on that side and would otherwise be cut off.
+  const ids = topo.faceOval;
+  const m = ids.length;
+  const ang = new Float32Array(m);
+  const rad = new Float32Array(m);
+  ids.forEach((id, i) => {
     const [x, y] = at(f.pts, id);
+    ang[i] = Math.atan2(y - cy, x - cx);
+    rad[i] = Math.hypot(x - cx, y - cy);
+  });
+  const reach = Float32Array.from(rad);
+  const n = topo.pointCount ?? f.pts.length / 3;
+  for (let k = 0; k < n; k++) {
+    const x = f.pts[k * 3] - cx;
+    const y = f.pts[k * 3 + 1] - cy;
+    const r = Math.hypot(x, y);
+    const a = Math.atan2(y, x);
+    let best = 0;
+    let bd = Infinity;
+    for (let i = 0; i < m; i++) {
+      let d = Math.abs(a - ang[i]);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    if (r > reach[best]) reach[best] = r;
+  }
+  // Soften so a single dot makes a smooth bump, not a spike (never shrink below the real outline).
+  const grown = Array.from(reach, (r, i) => Math.max(rad[i], r * 0.6 + (reach[(i + m - 1) % m] + reach[(i + 1) % m]) * 0.2));
+  const pts = ids.map((id, i) => {
+    const k = grown[i] / (rad[i] || 1);
+    const [x0, y0] = at(f.pts, id);
+    const x = cx + (x0 - cx) * k;
+    const y = cy + (y0 - cy) * k;
     const dx = x - cx;
     const dy = y - cy;
     return { x, y, dx, dy, r: dx * f.right[0] + dy * f.right[1], u: dx * f.up[0] + dy * f.up[1] };
@@ -75,7 +111,9 @@ function outline(f, topo) {
     bottom: Math.min(...pts.map((p) => p.u)),
   };
   const to = (r, u) => [cx + f.right[0] * r + f.up[0] * u, cy + f.right[1] * r + f.up[1] * u];
-  return { cx, cy, pts, ext, to };
+  const o = { cx, cy, pts, ext, to };
+  f._outline = { topo, o };
+  return o;
 }
 
 /** The face outline exactly as the dots give it, as a path builder. */
@@ -717,7 +755,7 @@ function drawEars(ctx, f, topo, o, pad, st, t = 0) {
     if (cur.show < 0.08) continue;
     // Floating: the ear hovers a gap away from the head and bobs gently (each ear on its own rhythm).
     const tuck = 0;
-    const gap = ied * 0.2;
+    const gap = ied * 0.07;
     const bob = Math.sin(t * 2.1 + side * 1.3) * ied * 0.06;
     const sway = Math.sin(t * 1.6 + side * 0.7) * 0.09; // a slight rock, in radians
     const [bx, by] = o.to(side * cur.edge, centreU);
