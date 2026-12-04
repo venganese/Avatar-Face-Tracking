@@ -13,6 +13,7 @@ import { FaceRig } from './face-rig.js';
 import { createMeshRenderer } from './mesh-renderer.js';
 import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
 import { Smoke } from './smoke.js';
+import { RealMouth } from './real-mouth.js';
 
 /**
  * @param {object} [options]
@@ -24,6 +25,7 @@ import { Smoke } from './smoke.js';
  * @param {boolean} [options.pattern=true]     painted dark-red pattern on the face
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
  * @param {boolean} [options.smoke=true]       smoke rising off the mask's border, drifting backward
+ * @param {boolean} [options.realMouth=true]   show your real mouth (teeth, tongue) through the avatar's mouth, cartoon-filtered
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
  *        (measured with your own face: the distance between your eye centres is ~2.5 inches on most adults)
@@ -55,6 +57,7 @@ export async function createAvatarStream(options = {}) {
     pattern = true,
     ears = true,
     smoke = true,
+    realMouth = true,
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -139,6 +142,8 @@ export async function createAvatarStream(options = {}) {
   let showEars = ears;
   let showSmoke = smoke;
   const smokeFx = new Smoke();
+  let showRealMouth = realMouth;
+  const mouthFx = new RealMouth();
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
   const applyLighting = () => {
@@ -164,6 +169,7 @@ export async function createAvatarStream(options = {}) {
       lastResult = tracker.detect(video, now);
       rig.update(lastResult, now, video.videoWidth, video.videoHeight);
       const lm = lastResult?.faceLandmarks?.[0];
+      if (lm && showRealMouth) mouthFx.grab(video, lm, topo, performance.now());
       if (lm && realStrength > 0) {
         const px = new Float32Array(topo.pointCount * 2);
         for (let i = 0; i < topo.pointCount; i++) {
@@ -228,7 +234,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
@@ -304,6 +310,11 @@ export async function createAvatarStream(options = {}) {
     },
     setEars(on) {
       showEars = on;
+    },
+    /** Your real mouth (cartoon-filtered) through the avatar's mouth, or drawn cartoon teeth. */
+    setRealMouth(on) {
+      showRealMouth = on;
+      if (!on) mouthFx.reset();
     },
     /** Smoke off the border on or off. */
     setSmoke(on) {

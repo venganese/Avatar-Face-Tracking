@@ -2,8 +2,9 @@
 // the opening is exactly your inner-lip outline, so it opens, rounds, stretches,
 // purses and closes exactly when yours does. Nothing is guessed from sound or scores.
 //
-// Inside the opening we draw a tongue and two rows of teeth that hug your upper and
-// lower inner lip, so teeth show exactly when your lips part (S, EE, a grin...).
+// Inside the opening you see your real mouth (teeth, tongue) through a cartoon filter (real-mouth.js).
+// If that isn't available (turned off, face lost) we draw a cartoon tongue and two rows of teeth that hug
+// your upper and lower inner lip instead, so teeth still show exactly when your lips part.
 
 function path(ctx, ids, pts, closed = true) {
   ctx.beginPath();
@@ -23,8 +24,9 @@ const mid = (pts, ids) => at(pts, ids[Math.floor(ids.length / 2)]);
  * @param {object} f      frame from FaceRig.frame()
  * @param {object} topo   topology (lipsInner, lipsOuter, lipArcs)
  * @param {object} style  skin colours: ink, mouth, tongue, teeth, lipLine
+ * @param {object} [real] { mouth: RealMouth, now } to show your real mouth through the opening
  */
-export function drawMouth(ctx, f, topo, style) {
+export function drawMouth(ctx, f, topo, style, real = null) {
   const { pts, ied } = f;
   const inner = topo.lipsInner;
   if (!inner.length) return;
@@ -46,7 +48,15 @@ export function drawMouth(ctx, f, topo, style) {
   ctx.fill();
 
   const arcs = topo.lipArcs;
-  if (arcs && f.mouthOpen > 0.005) {
+  let shown = false;
+  if (real?.mouth) {
+    ctx.save();
+    path(ctx, inner, pts);
+    ctx.clip();
+    shown = real.mouth.draw(ctx, f, real.now);
+    ctx.restore();
+  }
+  if (!shown && arcs && f.mouthOpen > 0.005) {
     ctx.save();
     path(ctx, inner, pts);
     ctx.clip();

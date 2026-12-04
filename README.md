@@ -28,7 +28,7 @@ What's on the page:
 - **What your app sends**: the avatar, a vermillion (sunset red) cartoon mask with ears, smoke rising off its border and a faint dark-red painted pattern, on a dark grey background.
 - **Show the mesh**: draws the dots and the ~900 triangles between them over the avatar, so you can see what's driving it.
 - **Shadows**: turns the lighting on and off.
-- **Real shadows** + slider: your face's real shading from the camera (see step 5). On at 60% on this page.
+- **Real shadows** + slider: your face's real shading from the camera (see step 5). On at 30% on this page.
 - **Start test call**: a real WebRTC call between two peers in the same tab. It shows what the other person receives, and counts **camera tracks sent: 0**.
 - **Record clip**: saves the avatar video (with your mic) to your downloads.
 
@@ -69,8 +69,12 @@ What's on the page:
    between your eyes and nose shows up even though no dot sits there. Eyes, brows and the mouth opening are masked out
    (the avatar draws those). Everything stays inside your face outline; under the chin it works right up to the jawline.
 6. **Draw the features from their dots.**
-   - **Mouth:** the opening *is* your inner-lip outline. Inside it, a tongue and two rows of teeth hug your upper and
-     lower lip, so teeth show exactly when your lips part. That's the lip sync: no sounds or mouth-shape guessing.
+   - **Mouth:** the opening *is* your inner-lip outline. Through it you see your **real mouth** (teeth, tongue) from the
+     camera, cut out small (80 px wide), flattened into four tone bands with stronger colour (a cartoon filter), its
+     darkest band turned into the avatar's mouth colour, and fitted onto the avatar's lips. Only what's between your
+     lips shows. **Real mouth** toggle / `realMouth: false` → cartoon teeth and tongue are drawn instead. That's the
+     lip sync: no sounds or mouth-shape guessing.
+     *Privacy:* with Real mouth on, a small cartoon-filtered piece of your real camera picture is in the stream.
    - **Eyes:** your eyelid outline, enlarged for a cartoon look. When your lids meet, the eye closes.
    - **Ears:** invented (the face model has no ear dots), placed from the dots it does give: on the sides of the
      head from about brow height to the bottom of the nose. Slim with a soft point, a brownish-red swoosh inside,
@@ -138,7 +142,7 @@ avatar.recenter();         // re-capture your neutral face
 avatar.stop();
 ```
 
-Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `smoke` (default true), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
+Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `smoke` (default true), `realMouth` (default true), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
 passed straight through, never analysed; default `true`), `renderer` (`'auto'` | `'webgl'` | `'2d'`),
 `cameraStream` / `micStream` (bring your own), `video` / `canvas` (show them in your UI), `onStatus`,
 `onFrame(frame, result, info)`, and `tracker` (advanced: plug in your own dot source).
@@ -214,7 +218,8 @@ src/tracker.js         loads and runs MediaPipe Face Landmarker (+ its connectio
 src/topology.js        connection lists → mesh triangles and lip / eye / brow / face outlines (+ the under-jaw rings)
 src/face-rig.js        follows every dot: pose vs. face shape, smoothing, neutral face, framing
 src/mesh-renderer.js   lights the mesh, stretches the skin over it, adds real shadows (WebGL; canvas-2D fallback)
-src/lipsync.js         the mouth, drawn from the lip dots (opening, teeth, tongue)
+src/lipsync.js         the mouth, drawn from the lip dots (opening; drawn teeth/tongue as the fallback)
+src/real-mouth.js      your real mouth through the opening, with a cartoon (posterize) filter
 src/avatars.js         the avatar: skin, head + padding, eyes, brows
 src/smoke.js           smoke rising off the border and drifting backward (cheap puff sprites)
 src/smoothing.js       One Euro filter

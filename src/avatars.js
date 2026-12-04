@@ -855,7 +855,7 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
     drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t);
@@ -877,7 +877,8 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   ctx.clip();
   ctx.drawImage(mesh.canvas, 0, 0, w, h);
   ctx.restore();
-  drawMouth(ctx, f, topo, skin.style);
+  if (mouth) mouth.setStyle(skin.style);
+  drawMouth(ctx, f, topo, skin.style, mouth ? { mouth, now: performance.now() } : null);
   drawEyes(ctx, f, topo, skin.style);
   drawBrows(ctx, f, topo, skin.style);
   // The bold border goes on last, so nothing covers it.

@@ -123,6 +123,7 @@ async function start() {
       pattern: $('pattern').checked,
       ears: $('ears').checked,
       smoke: $('smoke').checked,
+      realMouth: $('realMouth').checked,
       tracker: window.AVATAR_TEST_TRACKER, // only set by automated tests
       onStatus: (m) => setStatus(m),
       onFrame: (f, result, info) => {
@@ -250,6 +251,7 @@ $('badge').onchange = (e) => session?.setBadge(e.target.checked);
 $('pattern').onchange = (e) => session?.setPattern(e.target.checked);
 $('ears').onchange = (e) => session?.setEars(e.target.checked);
 $('smoke').onchange = (e) => session?.setSmoke(e.target.checked);
+$('realMouth').onchange = (e) => session?.setRealMouth(e.target.checked);
 $('showMesh').onchange = (e) => session?.setWireframe(e.target.checked);
 $('shadows').onchange = (e) => session?.setShadows(e.target.checked);
 $('smoothness').oninput = (e) => session?.setSmoothness(Number(e.target.value) / 100);
