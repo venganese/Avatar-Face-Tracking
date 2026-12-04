@@ -15,6 +15,7 @@ import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
 import { Smoke } from './smoke.js';
 import { RealMouth } from './real-mouth.js';
 import { accessoryHeadroom } from './accessories.js';
+import { createPropRenderer } from './props3d.js';
 
 /**
  * @param {object} [options]
@@ -149,6 +150,12 @@ export async function createAvatarStream(options = {}) {
   const smokeFx = new Smoke();
   let showRealMouth = realMouth;
   let wearing = accessory;
+  let r3d = null;
+  try {
+    r3d = createPropRenderer(width, height);
+  } catch (err) {
+    console.warn('[avatar] 3D ears/props unavailable, using 2D', err);
+  }
   const mouthFx = new RealMouth();
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
@@ -241,7 +248,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, accessory: wearing });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, accessory: wearing, r3d });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {

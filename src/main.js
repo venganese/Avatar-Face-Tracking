@@ -2,6 +2,7 @@
 
 import { createAvatarStream } from './avatar-stream.js';
 import { drawWaiting, drawBadge } from './avatars.js';
+import { createPropRenderer } from './props3d.js';
 import { startLoopbackCall } from './call-demo.js';
 
 // If the browser mixes a cached older index.html with newer code (GitHub Pages caches for ~10 min), a control
@@ -37,6 +38,13 @@ const currentAvatar = 'blob';
 let idleRunning = true;
 
 // ---------- what's worn on top (picked before starting) ----------
+
+let previewR3d = null;
+try {
+  previewR3d = createPropRenderer(avatarCanvas.width, avatarCanvas.height);
+} catch {
+  /* 2D preview */
+}
 
 function currentAccessory() {
   return document.querySelector('input[name="accessory"]:checked')?.value ?? 'none';
@@ -124,7 +132,7 @@ function explain(err) {
 function idle(now) {
   if (!idleRunning) return;
   const ctx = avatarCanvas.getContext('2d');
-  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000, currentAccessory());
+  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000, currentAccessory(), previewR3d);
   if ($('badge').checked) drawBadge(ctx, avatarCanvas.width, avatarCanvas.height);
   requestAnimationFrame(idle);
 }

@@ -221,7 +221,8 @@ src/mesh-renderer.js   lights the mesh, stretches the skin over it, adds real sh
 src/lipsync.js         the mouth, drawn from the lip dots (opening; drawn teeth/tongue as the fallback)
 src/real-mouth.js      your real mouth through the opening, with a cartoon (posterize) filter
 src/avatars.js         the avatar: skin, head + padding, eyes, brows
-src/accessories.js     things to wear above the forehead (crown, halo, horns…), sitting on the border's top curve
+src/props3d.js         3D ears and head props (WebGL): posed like your head, cartoon-shaded, ink-outlined
+src/accessories.js     the head-prop list, plus 2D fallbacks when WebGL isn't available
 src/smoke.js           smoke rising off the border and drifting backward (cheap puff sprites)
 src/smoothing.js       One Euro filter
 src/call-demo.js       loopback WebRTC call used by "Start test call"

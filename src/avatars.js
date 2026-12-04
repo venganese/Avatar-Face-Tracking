@@ -7,6 +7,7 @@
 
 import { drawMouth } from './lipsync.js';
 import { drawAccessory, makeTop } from './accessories.js';
+import { headAnchor, previewAnchor, previewPose } from './props3d.js';
 import { extendWithSkirt } from './topology.js';
 
 const TAU = Math.PI * 2;
@@ -876,7 +877,7 @@ export function drawBadge(ctx, w, h) {
 }
 
 /** Shown before the first face arrives. */
-export function drawWaiting(ctx, w, h, skinId, message, t = 0, accessory = 'none') {
+export function drawWaiting(ctx, w, h, skinId, message, t = 0, accessory = 'none', r3d = null) {
   const skin = SKINS[skinId] ?? blob;
   skin.background(ctx, w, h, t);
   const r = Math.min(w, h) * 0.2;
@@ -897,8 +898,12 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0, accessory = 'none
   ctx.textAlign = 'center';
   ctx.fillText(message, 0, r + h * 0.09);
   ctx.restore();
-  // Preview of the picked accessory on the empty outline.
-  if (accessory && accessory !== 'none') {
+  // Preview of the picked accessory on the empty outline (3D, slowly turning, when WebGL is available).
+  if (accessory && accessory !== 'none' && r3d) {
+    const s = r / 1.45; // the outline is 1.45 eye-distances tall (half)
+    const img = r3d.prop(accessory, previewAnchor(), previewPose(w / 2, h * 0.45 - 0.3 * s, s, Math.sin(t * 0.9) * 0.5), skin.style, t);
+    if (img) ctx.drawImage(img, 0, 0, w, h);
+  } else if (accessory && accessory !== 'none') {
     const ru = Array.from({ length: 48 }, (_, k) => [Math.cos((k / 48) * TAU) * r * 0.8, Math.sin((k / 48) * TAU) * r]);
     const to = (a, b) => [w / 2 + a, h * 0.45 - b];
     const mask = (c) => {
@@ -914,10 +919,10 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0, accessory = 'none
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null, accessory = 'none' } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null, accessory = 'none', r3d = null } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
-    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t, accessory);
+    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t, accessory, r3d);
     if (badge) drawBadge(ctx, w, h);
     return;
   }
@@ -926,7 +931,14 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   const pad = padding * f.ied; // padding is in eye-distances
   // Smoke first: it rises off the border line and drifts behind the head.
   if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
-  if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null }, t);
+  // 3D models (ears, head prop) posed like your head; 2D versions if WebGL isn't available.
+  const use3d = Boolean(r3d && f.head3d && f.reference);
+  const anchor = use3d ? headAnchor(f.reference, topo, padding) : null;
+  const styleNoPattern = pattern ? skin.style : { ...skin.style, pattern: null };
+  if (ears) {
+    if (use3d) ctx.drawImage(r3d.ears(anchor, f.head3d, styleNoPattern, t), 0, 0, w, h);
+    else drawEars(ctx, f, topo, outline(f, topo), pad, styleNoPattern, t);
+  }
   const border = skin.head(ctx, f, topo, t, pad);
   ctx.restore();
   // Face mesh (skin details, shadows), kept inside your face outline.
@@ -950,7 +962,10 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   ctx.stroke();
   ctx.restore();
   // Something worn on top of the head (picked before going live), sitting on the border's top curve.
-  if (accessory && accessory !== 'none') {
+  if (accessory && accessory !== 'none' && use3d) {
+    const img = r3d.prop(accessory, anchor, f.head3d, skin.style, t);
+    if (img) ctx.drawImage(img, 0, 0, w, h);
+  } else if (accessory && accessory !== 'none') {
     const o = outline(f, topo);
     const ru = paddedPoints(o, pad).map(([x, y]) => {
       const dx = x - o.cx;

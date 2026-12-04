@@ -57,6 +57,78 @@ function centroid(ids, get) {
   return [x / ids.length, y / ids.length];
 }
 
+/** Largest eigenvector of a symmetric 4×4 matrix (Jacobi rotations). */
+function topEigen4(A) {
+  const a = A.map((r) => r.slice());
+  const v = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  for (let sweep = 0; sweep < 12; sweep++) {
+    let off = 0;
+    for (let p = 0; p < 4; p++) for (let q = p + 1; q < 4; q++) off += a[p][q] * a[p][q];
+    if (off < 1e-18) break;
+    for (let p = 0; p < 4; p++) {
+      for (let q = p + 1; q < 4; q++) {
+        if (Math.abs(a[p][q]) < 1e-15) continue;
+        const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < 4; k++) {
+          const akp = a[k][p];
+          const akq = a[k][q];
+          a[k][p] = c * akp - s * akq;
+          a[k][q] = s * akp + c * akq;
+        }
+        for (let k = 0; k < 4; k++) {
+          const apk = a[p][k];
+          const aqk = a[q][k];
+          a[p][k] = c * apk - s * aqk;
+          a[q][k] = s * apk + c * aqk;
+        }
+        for (let k = 0; k < 4; k++) {
+          const vkp = v[k][p];
+          const vkq = v[k][q];
+          v[k][p] = c * vkp - s * vkq;
+          v[k][q] = s * vkp + c * vkq;
+        }
+      }
+    }
+  }
+  let best = 0;
+  for (let i = 1; i < 4; i++) if (a[i][i] > a[best][best]) best = i;
+  return [v[0][best], v[1][best], v[2][best], v[3][best]];
+}
+
+/** Best rotation taking the neutral face to the current one (Horn's method), from the stable dots. */
+export function headRotation(ref, face, ids) {
+  const cRef = [0, 0, 0];
+  const cFace = [0, 0, 0];
+  for (const id of ids) for (let k = 0; k < 3; k++) {
+    cRef[k] += ref[id * 3 + k] / ids.length;
+    cFace[k] += face[id * 3 + k] / ids.length;
+  }
+  const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const id of ids) {
+    for (let r = 0; r < 3; r++) {
+      const a = ref[id * 3 + r] - cRef[r];
+      for (let c = 0; c < 3; c++) S[r][c] += a * (face[id * 3 + c] - cFace[c]);
+    }
+  }
+  const [[xx, xy, xz], [yx, yy, yz], [zx, zy, zz]] = S;
+  const N = [
+    [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+    [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+    [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+    [xy - yx, zx + xz, yz + zy, -xx - yy + zz],
+  ];
+  const [w, x, y, z] = topEigen4(N);
+  const R = [
+    [w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y)],
+    [2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x)],
+    [2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z],
+  ];
+  return { R, cRef, cFace };
+}
+
 export class FaceRig {
   /** @param {object} topo  from buildTopology() */
   /**
@@ -345,9 +417,25 @@ export class FaceRig {
       mouthArea += p[0] * q[1] - q[0] * p[1];
     }
 
+    // Full 3D head pose (turn, nod, tilt) for the 3D ears and head props: a matrix taking neutral-face
+    // space (eyes at the origin, eye distance = 1, y down, z away) straight to picture pixels (+ depth).
+    let head3d = null;
+    if (this.reference) {
+      if (!this.stableIds) this.gains();
+      const { R, cRef, cFace } = headRotation(this.reference, this.face, this.stableIds);
+      const Rl = [[cos, -sin, 0], [sin, cos, 0], [0, 0, 1]];
+      const N = Rl.map((row) => [0, 1, 2].map((c) => row[0] * R[0][c] + row[1] * R[1][c] + row[2] * R[2][c]));
+      const A = N.map((row) => row.map((v) => v * iedOut));
+      const RcRef = [0, 1, 2].map((r) => R[r][0] * cRef[0] + R[r][1] * cRef[1] + R[r][2] * cRef[2]);
+      const off = [0, 1, 2].map((k) => cFace[k] - RcRef[k]);
+      const t = [0, 1, 2].map((r) => Rl[r][0] * off[0] + Rl[r][1] * off[1] + Rl[r][2] * off[2]);
+      head3d = { A, N, t: [cx + t[0] * iedOut, cy + t[1] * iedOut, t[2] * iedOut], scale: iedOut };
+    }
+
     return {
       present: this.present,
       pts,
+      head3d,
       n: this.n,
       ied: iedOut,
       center: [cx, cy],
