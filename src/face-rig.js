@@ -283,7 +283,7 @@ export class FaceRig {
    * @param {number} height
    * @param {number} [padding=0]  space around the face outline, in eye-distances (the whole head must fit)
    */
-  frame(width, height, padding = 0) {
+  frame(width, height, padding = 0, headroom = 0) {
     if (!this.pose) return null;
     const { pose, slow, topo } = this;
     // Height of your face outline (in eye-distances), from your neutral face.
@@ -300,7 +300,7 @@ export class FaceRig {
     }
     const { top, bottom } = this.extent;
     // Size: the whole head (face + padding) fills ~80% of the picture height; leaning in zooms a little.
-    const ABOVE = 0.2; // a little headroom
+    const ABOVE = 0.2 + headroom; // a little headroom (+ room for anything worn on top)
     const iedOut = Math.min(height * 0.2, (height * 0.8) / (bottom - top + 2 * padding + ABOVE)) * clamp(pose.ied / slow.ied, 0.85, 1.2);
     // Position: head centred (a touch low, for sprouts / box flaps), but quick moves still show before it re-centres.
     const drift = iedOut / pose.ied;

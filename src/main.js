@@ -36,6 +36,28 @@ let recorder = null;
 const currentAvatar = 'blob';
 let idleRunning = true;
 
+// ---------- what's worn on top (picked before starting) ----------
+
+function currentAccessory() {
+  return document.querySelector('input[name="accessory"]:checked')?.value ?? 'none';
+}
+try {
+  const saved = localStorage.getItem('avatar-accessory');
+  const input = saved && document.querySelector(`input[name="accessory"][value="${CSS.escape(saved)}"]`);
+  if (input) input.checked = true;
+} catch {
+  /* storage unavailable: start with None */
+}
+for (const input of document.querySelectorAll('input[name="accessory"]')) {
+  input.addEventListener('change', () => {
+    try {
+      localStorage.setItem('avatar-accessory', currentAccessory());
+    } catch {
+      /* fine */
+    }
+  });
+}
+
 // ---------- developer: record your tracking dots for testing (open the page with ?dev) ----------
 // Saves the raw 478 dots (x, y, z numbers only, no camera picture) for 8 seconds as face-dots.json.
 // Keep it private: it's the shape of your face. (.gitignore keeps face-dots*.json out of the repo.)
@@ -102,7 +124,7 @@ function explain(err) {
 function idle(now) {
   if (!idleRunning) return;
   const ctx = avatarCanvas.getContext('2d');
-  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000);
+  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000, currentAccessory());
   if ($('badge').checked) drawBadge(ctx, avatarCanvas.width, avatarCanvas.height);
   requestAnimationFrame(idle);
 }
@@ -181,6 +203,7 @@ async function start() {
       ears: $('ears').checked,
       smoke: $('smoke').checked,
       realMouth: $('realMouth').checked,
+      accessory: currentAccessory(),
       tracker: window.AVATAR_TEST_TRACKER, // only set by automated tests
       onStatus: (m) => setStatus(m),
       onFrame: (f, result, info) => {

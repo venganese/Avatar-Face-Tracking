@@ -14,6 +14,7 @@ import { createMeshRenderer } from './mesh-renderer.js';
 import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
 import { Smoke } from './smoke.js';
 import { RealMouth } from './real-mouth.js';
+import { accessoryHeadroom } from './accessories.js';
 
 /**
  * @param {object} [options]
@@ -25,7 +26,8 @@ import { RealMouth } from './real-mouth.js';
  * @param {boolean} [options.pattern=true]     painted dark-red pattern on the face
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
  * @param {boolean} [options.smoke=true]       smoke rising off the mask's border, drifting backward
-  * @param {boolean} [options.realMouth=true]   show your real mouth (teeth, tongue) through the avatar's mouth, cartoon-filtered
+  * @param {string}  [options.accessory='none'] worn above the forehead: 'none' | 'crown' | 'halo' | 'horns' | 'partyhat' | 'flowers' | 'antennae' | 'sprout' | 'propeller'
+ * @param {boolean} [options.realMouth=true]   show your real mouth (teeth, tongue) through the avatar's mouth, cartoon-filtered
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
  *        (measured with your own face: the distance between your eye centres is ~2.5 inches on most adults)
@@ -59,6 +61,7 @@ export async function createAvatarStream(options = {}) {
     ears = true,
     smoke = true,
     realMouth = true,
+    accessory = 'none',
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -145,6 +148,7 @@ export async function createAvatarStream(options = {}) {
   let showSmoke = smoke;
   const smokeFx = new Smoke();
   let showRealMouth = realMouth;
+  let wearing = accessory;
   const mouthFx = new RealMouth();
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
@@ -221,7 +225,7 @@ export async function createAvatarStream(options = {}) {
     const drewNewFrame = fresh;
     fresh = false;
 
-    const f = rig.frame(width, height, paddingInches / EYE_DISTANCE_INCHES);
+    const f = rig.frame(width, height, paddingInches / EYE_DISTANCE_INCHES, accessoryHeadroom(wearing));
     if (f) f.meshPts = extendWithSkirt(f.pts, 3, topo);
     // (Re)paint the skin when the avatar changes or a new neutral face was captured.
     if (f?.reference && (painted.avatar !== avatarId || painted.version !== f.referenceVersion || painted.pattern !== showPattern)) {
@@ -237,7 +241,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, accessory: wearing });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
@@ -318,6 +322,10 @@ export async function createAvatarStream(options = {}) {
     setRealMouth(on) {
       showRealMouth = on;
       if (!on) mouthFx.reset();
+    },
+    /** What's worn above the forehead (the demo page picks it before starting). */
+    setAccessory(id) {
+      wearing = id;
     },
     /** Smoke off the border on or off. */
     setSmoke(on) {

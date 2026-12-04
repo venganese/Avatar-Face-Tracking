@@ -6,6 +6,7 @@
 //   • eyes, brows and mouth are drawn straight from their own dots, on top.
 
 import { drawMouth } from './lipsync.js';
+import { drawAccessory, makeTop } from './accessories.js';
 import { extendWithSkirt } from './topology.js';
 
 const TAU = Math.PI * 2;
@@ -664,7 +665,7 @@ function paintPattern(ctx, T, K, ref, topo, st) {
  * on the side you turn away from shows more and the other tucks behind the head.
  * Drawn before the head so the head's border covers where they attach.
  */
-function drawEars(ctx, f, topo, o, pad, st) {
+function drawEars(ctx, f, topo, o, pad, st, t = 0) {
   const { ied } = f;
   const U = (x, y) => (x - o.cx) * f.up[0] + (y - o.cy) * f.up[1];
   const R = (x, y) => (x - o.cx) * f.right[0] + (y - o.cy) * f.right[1];
@@ -714,13 +715,21 @@ function drawEars(ctx, f, topo, o, pad, st) {
     };
     state[side] = cur;
     if (cur.show < 0.08) continue;
-    const tuck = ied * 0.16;
+    // Floating: the ear hovers a gap away from the head and bobs gently (each ear on its own rhythm).
+    const tuck = 0;
+    const gap = ied * 0.2;
+    const bob = Math.sin(t * 2.1 + side * 1.3) * ied * 0.06;
+    const sway = Math.sin(t * 1.6 + side * 0.7) * 0.09; // a slight rock, in radians
     const [bx, by] = o.to(side * cur.edge, centreU);
-    const ox = bx - f.right[0] * side * tuck;
-    const oy = by - f.right[1] * side * tuck;
+    const ox = bx + f.right[0] * side * gap + f.up[0] * bob;
+    const oy = by + f.right[1] * side * gap + f.up[1] * bob;
     const span = ied * 0.65; // only used for the ear's height below
-    // Ear space: x = outward from the head, y = up.
-    const E = (x, y) => [ox + f.right[0] * side * x + f.up[0] * y, oy + f.right[1] * side * x + f.up[1] * y];
+    // Ear space: x = outward from the head, y = up (rocked a little).
+    const cs = Math.cos(sway);
+    const sn = Math.sin(sway) * side;
+    const ax = [f.right[0] * side * cs + f.up[0] * sn, f.right[1] * side * cs + f.up[1] * sn];
+    const ay = [f.up[0] * cs - f.right[0] * side * sn, f.up[1] * cs - f.right[1] * side * sn];
+    const E = (x, y) => [ox + ax[0] * x + ay[0] * y, oy + ax[1] * x + ay[1] * y];
     const h = (span * 1.55) / 2;
     const w = ied * 0.32 * cur.show + tuck;
 
@@ -735,6 +744,8 @@ function drawEars(ctx, f, topo, o, pad, st) {
       ctx.bezierCurveTo(...E(w * 1.0, h * 0.6), ...E(w * 0.9, h * 0.05), ...E(w * 0.72, -h * 0.35)); // down the back
       ctx.bezierCurveTo(...E(w * 0.62, -h * 0.62), ...E(w * 0.5, -h * 0.95), ...E(w * 0.32, -h * 0.92)); // lobe
       ctx.bezierCurveTo(...E(w * 0.15, -h * 0.9), ...E(w * 0.05, -h * 0.75), ...E(0, -h * 0.55));
+      // Rounded inner edge: it's floating now, so this side shows.
+      ctx.bezierCurveTo(...E(-w * 0.14, -h * 0.25), ...E(-w * 0.14, h * 0.5), ...E(0, h * 0.8));
       ctx.closePath();
     };
     outline();
@@ -827,7 +838,7 @@ export function drawBadge(ctx, w, h) {
 }
 
 /** Shown before the first face arrives. */
-export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
+export function drawWaiting(ctx, w, h, skinId, message, t = 0, accessory = 'none') {
   const skin = SKINS[skinId] ?? blob;
   skin.background(ctx, w, h, t);
   const r = Math.min(w, h) * 0.2;
@@ -848,6 +859,16 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
   ctx.textAlign = 'center';
   ctx.fillText(message, 0, r + h * 0.09);
   ctx.restore();
+  // Preview of the picked accessory on the empty outline.
+  if (accessory && accessory !== 'none') {
+    const ru = Array.from({ length: 48 }, (_, k) => [Math.cos((k / 48) * TAU) * r * 0.8, Math.sin((k / 48) * TAU) * r]);
+    const to = (a, b) => [w / 2 + a, h * 0.45 - b];
+    const mask = (c) => {
+      c.beginPath();
+      c.ellipse(w / 2, h * 0.45, r * 0.8, r, 0, 0, TAU);
+    };
+    drawAccessory(ctx, accessory, makeTop(ru, to, r * 0.55, mask), t, skin.style);
+  }
 }
 
 /**
@@ -855,10 +876,10 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null, accessory = 'none' } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
-    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t);
+    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t, accessory);
     if (badge) drawBadge(ctx, w, h);
     return;
   }
@@ -867,7 +888,7 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   const pad = padding * f.ied; // padding is in eye-distances
   // Smoke first: it rises off the border line and drifts behind the head.
   if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
-  if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
+  if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null }, t);
   const border = skin.head(ctx, f, topo, t, pad);
   ctx.restore();
   // Face mesh (skin details, shadows), kept inside your face outline.
@@ -881,14 +902,25 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   drawMouth(ctx, f, topo, skin.style, mouth ? { mouth, now: performance.now() } : null);
   drawEyes(ctx, f, topo, skin.style);
   drawBrows(ctx, f, topo, skin.style);
-  // The bold border goes on last, so nothing covers it.
+  // The border goes on last, so nothing covers it: a thin, semi-transparent line.
   ctx.save();
   border(ctx);
   ctx.lineJoin = 'round';
-  ctx.lineWidth = f.ied * (skin.style.border ?? 0.075);
+  ctx.lineWidth = f.ied * (skin.style.border ?? 0.035);
+  ctx.globalAlpha = skin.style.borderOpacity ?? 0.5;
   ctx.strokeStyle = skin.style.ink;
   ctx.stroke();
   ctx.restore();
+  // Something worn on top of the head (picked before going live), sitting on the border's top curve.
+  if (accessory && accessory !== 'none') {
+    const o = outline(f, topo);
+    const ru = paddedPoints(o, pad).map(([x, y]) => {
+      const dx = x - o.cx;
+      const dy = y - o.cy;
+      return [dx * f.right[0] + dy * f.right[1], dx * f.up[0] + dy * f.up[1]];
+    });
+    drawAccessory(ctx, accessory, makeTop(ru, o.to, f.ied, border), t, skin.style);
+  }
   if (wireframe) drawWireframe(ctx, f, topo);
   if (!f.present) {
     const o = outline(f, topo);
