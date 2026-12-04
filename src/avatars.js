@@ -828,6 +828,121 @@ export function drawBadge(ctx, w, h) {
 }
 
 /** Shown before the first face arrives. */
+// ---------- hair overlapping the top of the forehead ----------
+
+const hairlineCache = new WeakMap();
+
+/**
+ * The hairline, in neutral-face 3D space: a clumpy line across the top of the forehead, `overlap` of the way
+ * from the border line down toward the brows. Built once per neutral face; posed with the head every frame.
+ */
+function hairlineRef(ref, topo, pad, overlap) {
+  const key = `${pad.toFixed(3)}|${overlap}`;
+  const hit = hairlineCache.get(ref);
+  if (hit?.key === key) return hit.pts;
+  let minX = Infinity, maxX = -Infinity, top = Infinity;
+  for (const id of topo.faceOval) {
+    minX = Math.min(minX, ref[id * 3]);
+    maxX = Math.max(maxX, ref[id * 3]);
+    top = Math.min(top, ref[id * 3 + 1]);
+  }
+  let brow = Infinity;
+  for (const side of topo.brows) for (const id of side) brow = Math.min(brow, ref[id * 3 + 1]);
+  const line = top - pad; // the border line
+  const depth = Math.max(0.05, (brow - line) * overlap);
+  const n = 24; // samples; clumps every 3
+  const pts = [];
+  const half = (maxX - minX) / 2 + pad;
+  const cx = (minX + maxX) / 2;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const x = cx - half * 1.1 + u * half * 2.2;
+    // Clumps: points dip to the full depth, between them the line rises (hair clumps hanging over the line).
+    const ph = (i % 3) / 3;
+    const dip = 0.45 + 0.55 * Math.sin(ph * Math.PI);
+    const y = line + depth * dip * (1 - 0.35 * Math.abs(u * 2 - 1) ** 2);
+    // Depth: the forehead surface there (nearest neutral-face dot).
+    let best = 0;
+    let bd = Infinity;
+    for (let k = 0; k < topo.pointCount; k++) {
+      const dx = ref[k * 3] - x;
+      const dy = ref[k * 3 + 1] - y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    pts.push([x, y, ref[best * 3 + 2]]);
+  }
+  hairlineCache.set(ref, { key, pts });
+  return pts;
+}
+
+function posePoint(pose, p) {
+  const A = pose.A;
+  return [A[0][0] * p[0] + A[0][1] * p[1] + A[0][2] * p[2] + pose.t[0], A[1][0] * p[0] + A[1][1] * p[1] + A[1][2] * p[2] + pose.t[1]];
+}
+
+/** Smooth open curve through points (quadratic midpoints). */
+function curveThrough(ctx, pts, move = true) {
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  if (move) ctx.moveTo(pts[0][0], pts[0][1]);
+  else ctx.lineTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const m = mid(pts[i], pts[i + 1]);
+    ctx.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]);
+  }
+  ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+}
+
+/**
+ * Draw the hair again on top of the mask, but only above the hairline: so it comes over the black border line
+ * and a little way onto the forehead, with a soft shadow and an ink edge. That's what makes it look attached.
+ * @param line  hairline points in picture pixels (left → right)
+ * @param mask  (ctx) => path of the mask
+ */
+function drawHairOverlap(ctx, img, line, mask, upPx, ied, style, w, h) {
+  const far = Math.max(w, h) * 2;
+  const above = (c) => {
+    c.beginPath();
+    curveThrough(c, line);
+    const a = line[line.length - 1];
+    const b = line[0];
+    c.lineTo(a[0] + upPx[0] * far, a[1] + upPx[1] * far);
+    c.lineTo(b[0] + upPx[0] * far, b[1] + upPx[1] * far);
+    c.closePath();
+  };
+  // Soft shadow the hair casts onto the forehead.
+  ctx.save();
+  mask(ctx);
+  ctx.clip();
+  ctx.beginPath();
+  curveThrough(ctx, line.map(([x, y]) => [x - upPx[0] * ied * 0.05, y - upPx[1] * ied * 0.05]));
+  ctx.strokeStyle = style.shadow ?? '#000';
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = ied * 0.12;
+  ctx.lineCap = 'round';
+  ctx.filter = `blur(${Math.max(1, ied * 0.03)}px)`;
+  ctx.stroke();
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+  // The hair itself, inside the mask and above the hairline.
+  ctx.save();
+  above(ctx);
+  ctx.clip();
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.restore();
+  // Ink edge along the hairline.
+  ctx.beginPath();
+  curveThrough(ctx, line);
+  ctx.strokeStyle = style.ink;
+  ctx.lineWidth = ied * 0.045;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawWaiting(ctx, w, h, skinId, message, t = 0, hair = null) {
   const skin = SKINS[skinId] ?? blob;
   skin.background(ctx, w, h, t);
@@ -842,14 +957,30 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0, hair = null) {
     const img = hair.renderer.draw(hair.id, head, previewPose(cx, cy, scale, yaw), skin.style);
     if (img) ctx.drawImage(img, 0, 0, w, h);
     const rx = scale * Math.hypot(head.r[0] * Math.cos(yaw), head.r[2] * 0.55 * Math.sin(yaw));
+    const maskEllipse = (c) => {
+      c.beginPath();
+      c.ellipse(cx, cy, rx, r, 0, 0, TAU);
+    };
     ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, r, 0, 0, TAU);
+    maskEllipse(ctx);
     ctx.fillStyle = skin.style.skin;
     ctx.fill();
     ctx.lineWidth = scale * (skin.style.border ?? 0.075);
     ctx.strokeStyle = skin.style.ink;
     ctx.stroke();
+    if (img) {
+      // Same clumpy hairline as live: 10% of the way from the top line to where the brows would be.
+      const depth = r * 0.55 * 0.1 + scale * 0.05;
+      const line = Array.from({ length: 25 }, (_, i) => {
+        const u = i / 24;
+        const x = cx - rx * 1.1 + u * rx * 2.2;
+        const dip = 0.45 + 0.55 * Math.sin(((i % 3) / 3) * Math.PI);
+        const ex = (x - cx) / rx;
+        const yTop = cy - r * Math.sqrt(Math.max(0, 1 - ex * ex));
+        return [x, yTop + depth * dip];
+      });
+      drawHairOverlap(ctx, img, line, maskEllipse, [0, -1], scale, skin.style, w, h);
+    }
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = skin.style.onBackground ?? skin.style.ink;
     ctx.font = `800 ${Math.round(h * 0.04)}px system-ui, sans-serif`;
@@ -894,10 +1025,12 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   const pad = padding * f.ied; // padding is in eye-distances
   // Smoke first: it rises off the border line and drifts behind the head.
   if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
-  // 3D hair, posed like your head, drawn behind everything else: it only shows outside the black border.
+  // 3D hair, posed like your head. Drawn behind the mask here; at the end it's drawn again over the top
+  // of the mask, down to the hairline (hairOverlap of the forehead), so it looks attached.
+  let hairImg = null;
   if (hair?.renderer && hair.id !== 'none' && f.head3d && f.reference) {
-    const img = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding), f.head3d, skin.style);
-    if (img) ctx.drawImage(img, 0, 0, w, h);
+    hairImg = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding), f.head3d, skin.style);
+    if (hairImg) ctx.drawImage(hairImg, 0, 0, w, h);
   }
   if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
   const border = skin.head(ctx, f, topo, t, pad);
@@ -921,6 +1054,10 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   ctx.strokeStyle = skin.style.ink;
   ctx.stroke();
   ctx.restore();
+  if (hairImg && (hair.overlap ?? 0.1) > 0) {
+    const line = hairlineRef(f.reference, topo, padding, hair.overlap ?? 0.1).map((p) => posePoint(f.head3d, p));
+    drawHairOverlap(ctx, hairImg, line, border, f.up, f.ied, skin.style, w, h);
+  }
   if (wireframe) drawWireframe(ctx, f, topo);
   if (!f.present) {
     const o = outline(f, topo);

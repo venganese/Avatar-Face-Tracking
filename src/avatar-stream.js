@@ -27,6 +27,8 @@ import { hairHeadroom, createHairRenderer } from './hair3d.js';
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
  * @param {boolean} [options.smoke=true]       smoke rising off the mask's border, drifting backward
  * @param {string}  [options.hair='none']      3D hairstyle, chosen before starting (see HAIRSTYLES in hair3d.js): 'none' | 'spiky' | 'quiff' | 'curls' | 'afro' | 'topknot' | 'spacebuns' | 'mohawk' | 'long' | 'bob' | 'braids'
+ * @param {number}  [options.hairOverlap=0.1] how far the hair comes down over the forehead, as a fraction of
+ *                                            the forehead (border line → brows). 0 = hair only outside the border
  * @param {boolean} [options.realMouth=true]   show your real mouth (teeth, tongue) through the avatar's mouth, cartoon-filtered
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
@@ -61,6 +63,7 @@ export async function createAvatarStream(options = {}) {
     smoke = true,
     realMouth = true,
     hair = 'none',
+    hairOverlap = 0.1,
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -244,7 +247,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, hair: hairRenderer ? { id: hairStyle, renderer: hairRenderer } : null });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, hair: hairRenderer ? { id: hairStyle, renderer: hairRenderer, overlap: hairOverlap } : null });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
