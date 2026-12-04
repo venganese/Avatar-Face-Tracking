@@ -11,16 +11,16 @@
 // `headroom`: how far a style rises above the border (skull + hair), in eye-distances (the framing makes room).
 export const HAIRSTYLES = [
   { id: 'none', label: 'None', headroom: 0 },
-  { id: 'spiky', label: 'Spiky', headroom: 1.7 },
-  { id: 'quiff', label: 'Quiff', headroom: 1.7 },
-  { id: 'curls', label: 'Curls', headroom: 1.4 },
-  { id: 'afro', label: 'Afro', headroom: 1.95 },
-  { id: 'topknot', label: 'Top knot', headroom: 1.8 },
-  { id: 'spacebuns', label: 'Space buns', headroom: 1.6 },
-  { id: 'mohawk', label: 'Mohawk', headroom: 2.0 },
-  { id: 'long', label: 'Long', headroom: 1.05 },
-  { id: 'bob', label: 'Bob', headroom: 1.05 },
-  { id: 'braids', label: 'Braids', headroom: 1.05 },
+  { id: 'spiky', label: 'Spiky', headroom: 1.35 },
+  { id: 'quiff', label: 'Quiff', headroom: 1.35 },
+  { id: 'curls', label: 'Curls', headroom: 1.05 },
+  { id: 'afro', label: 'Afro', headroom: 1.6 },
+  { id: 'topknot', label: 'Top knot', headroom: 1.45 },
+  { id: 'spacebuns', label: 'Space buns', headroom: 1.25 },
+  { id: 'mohawk', label: 'Mohawk', headroom: 1.65 },
+  { id: 'long', label: 'Long', headroom: 0.7 },
+  { id: 'bob', label: 'Bob', headroom: 0.7 },
+  { id: 'braids', label: 'Braids', headroom: 0.7 },
 ];
 
 export const hairHeadroom = (id) => HAIRSTYLES.find((h) => h.id === id)?.headroom ?? 0;
@@ -75,23 +75,40 @@ export function headFromFace(ref, oval, pad, brows = null) {
   const maskTop = ref[topId * 3 + 1] - pad; // the top of the black border line
   // A real head: the top of the skull is ~1.9 eye-distances above the eyes, well above where the face
   // outline stops (that's around the hairline). Width = the mask at its widest; length ≈ 3.1 eye-distances.
-  const top = Math.min(maskTop - 0.45, -1.85 - pad);
+  // (Halved from full anatomy, which looked too big on the avatar: the skull rises half as far above the mask.)
+  const fullTop = Math.min(maskTop - 0.45, -1.85 - pad);
+  const top = maskTop - (maskTop - fullTop) / 2;
   const cy = -0.1;
   const rx = (maxX - minX) / 2 + pad;
-  const rz = 1.55;
+  const rz = 1.1;
+  // Sideburn paths: the face outline's left and right edges from the temple down to earlobe level,
+  // pushed out by the margin (so they run along the black border line).
+  const cx = (minX + maxX) / 2;
+  const sides = [-1, 1].map((sg) => oval
+    .filter((id) => (ref[id * 3] - cx) * sg > 0 && ref[id * 3 + 1] > maskTop + 0.15 && ref[id * 3 + 1] < 0.55)
+    .map((id) => [ref[id * 3] + sg * pad, ref[id * 3 + 1], ref[id * 3 + 2]])
+    .sort((p, q) => p[1] - q[1]));
   return {
+    sides,
     c: [(minX + maxX) / 2, cy, ref[topId * 3 + 2] + rz * 0.95],
     r: [rx, cy - top, rz],
     chinY: maxY + pad,
     maskTop,
     // Nothing grows below this on the front and sides (the temples, a little under the border's top).
     hairY: maskTop + 0.3,
+    sideY: 0.5, // sideburns end about here (earlobe level; the eyes are at 0)
+    pad,
   };
 }
 
 /** A generic head for the preview before the camera starts (face: an oval from y = -1.15 to 1.75). */
 export function previewHead() {
-  return { c: [0, -0.1, 1.47], r: [1.2, 1.8, 1.55], chinY: 1.75, maskTop: -1.15, hairY: -0.85 };
+  const sides = [-1, 1].map((sg) => Array.from({ length: 8 }, (_, i) => {
+    const y = -0.95 + (i / 7) * 1.45;
+    return [sg * 1.15 * Math.sqrt(Math.max(0, 1 - ((y - 0.3) / 1.45) ** 2)), y, 0.25];
+  }));
+  return {
+    sides, c: [0, -0.1, 1.05], r: [1.2, 1.43, 1.1], chinY: 1.75, maskTop: -1.15, hairY: -0.85, sideY: 0.5, pad: 0.2 };
 }
 
 /**
@@ -254,15 +271,65 @@ function cap(m, head, thick, color = HAIR, napeEl = -50) {
     const th = u * 2 * Math.PI;
     const ph = v * Math.PI;
     const d = [Math.sin(ph) * Math.cos(th), -Math.cos(ph), Math.sin(ph) * Math.sin(th)]; // v=0 top
-    // Hairline by height: above brow level on the front and sides, sloping down to the nape at the back.
+    // Hairline: high on the forehead; on the sides the whole skull is hair down to sideburn (earlobe) level,
+    // and lower still at the back (the nape).
+    const side = smooth(-0.85, -0.45, d[2]); // 0 = facing forward (the forehead), 1 = the sides and back
     const back = smooth(0.2, 0.9, d[2]);
     const y = head.c[1] + head.r[1] * d[1];
-    const napeY = head.c[1] - head.r[1] * Math.sin(napeEl * DEG);
-    const lineY = head.hairY + (napeY - head.hairY) * back;
+    const sideY = head.sideY ?? 0.5;
+    const napeY = Math.max(sideY, head.c[1] - head.r[1] * Math.sin(napeEl * DEG));
+    const lineY = head.hairY + (sideY - head.hairY) * side + (napeY - sideY) * back;
     // Below the hairline the cap tucks inside the skull (which itself tucks to 0.8), so it never shows.
     const k = 0.72 + (0.28 + thick) * smooth(lineY + 0.18, lineY - 0.04, y);
     return { p: S.at(d, k), n: S.normal(d), c: color };
   }, 32, 20);
+}
+
+/** Sideburn width (eye distances) from the temple (t = 0) to the bottom (t = 1): it fills the margin
+ * between the black line and the face (`pad`), narrowing toward the bottom. */
+const burnWidth = (t, pad = 0.2) => Math.max(0.08, pad) * (1 - 0.45 * t * t);
+
+/** The sideburn centre-lines (left, right): just inside the black border, from the temple down to earlobe level. */
+function burnPaths(head) {
+  return (head.sides ?? []).map((pts, si) => {
+    if (pts.length < 2) return null;
+    const sg = si === 0 ? -1 : 1;
+    const top = pts[0];
+    // Start up inside the hair so it grows out of it.
+    const path = curve([[top[0] + sg * 0.05, top[1] - 0.35, top[2] + 0.1], ...pts], 3);
+    return { sg, path };
+  });
+}
+
+/**
+ * Sideburns: on the face, along the inner side of the black border, from the temple down to the ear.
+ * (The avatar draws this part of the hair over the mask, clipped to `sideburnBands`.)
+ */
+function sideHair(m, head, color = HAIR, width = 1) {
+  for (const b of burnPaths(head)) {
+    if (!b) continue;
+    const { sg, path } = b;
+    const n = path.length;
+    const radii = path.map((_, i) => (width * burnWidth(i / (n - 1), head.pad)) / 2);
+    // Centre each point half a width inside the border, and in front of the skull (it lies on the face; the
+    // avatar only shows it inside its band, so being forward doesn't make it poke out anywhere else).
+    const placed = path.map((p, i) => [p[0] - sg * radii[i] * 0.9, p[1], Math.min(p[2], head.c[2] - head.r[2]) - 0.25]);
+    radii[n - 1] *= 0.35;
+    tube(m, placed, radii, () => color, 8);
+  }
+}
+
+/**
+ * Where sideburns may be drawn over the mask: one band per side, from the border line inward by the sideburn's
+ * width (+ a little, so its ink outline shows). Points are in neutral-face space; pose them like the head.
+ */
+export function sideburnBands(head, width = 1) {
+  return burnPaths(head).filter(Boolean).map(({ sg, path }) => {
+    const n = path.length;
+    const outer = path.map((p) => [p[0] + sg * 0.08, p[1], p[2]]);
+    const inner = path.map((p, i) => [p[0] - sg * (width * burnWidth(i / (n - 1), head.pad) + 0.05), p[1], p[2]]);
+    return [...outer, ...inner.reverse()];
+  });
 }
 
 /** Gold ring (a closed tube) around `axis` at `center`. */
@@ -553,13 +620,16 @@ export function createHairRenderer(width, height) {
   let indexType = gl.UNSIGNED_SHORT;
 
   function build(styleId, head) {
-    const k = `${styleId}|${head.c.map((v) => v.toFixed(2))}|${head.r.map((v) => v.toFixed(2))}|${head.chinY.toFixed(2)}|${head.hairY.toFixed(2)}`;
+    const k = `${styleId}|${head.c.map((v) => v.toFixed(2))}|${head.r.map((v) => v.toFixed(2))}|${head.chinY.toFixed(2)}|${head.hairY.toFixed(2)}|${(head.sides ?? []).map((p) => p.length).join(',')}`;
     if (k === key) return;
     key = k;
     const m = new Mesh();
     // The upper skull first (the head continues above the forehead), then the hair on it.
     cranium(m, head);
     STYLES[styleId]?.(m, head);
+    // Every style fills the sides down to the ears (the mohawk's are shaved short).
+    if (styleId === 'mohawk') sideHair(m, head, SHAVED, 0.6);
+    else sideHair(m, head);
     const upload = (buf, data) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);

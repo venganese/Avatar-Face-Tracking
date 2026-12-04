@@ -146,6 +146,7 @@ export async function createAvatarStream(options = {}) {
   let showShadows = shadows;
   let realStrength = realShadows;
   let paddingInches = padding;
+  const HAIR_MARGIN_INCHES = 0.25;
   let showPattern = pattern;
   let showEars = ears;
   let showSmoke = smoke;
@@ -234,7 +235,9 @@ export async function createAvatarStream(options = {}) {
     const drewNewFrame = fresh;
     fresh = false;
 
-    const f = rig.frame(width, height, paddingInches / EYE_DISTANCE_INCHES, hairHeadroom(hairStyle));
+    // With a hairstyle, an extra 0.25 in margin between the face and the black line: the sideburns live in it.
+    const padIn = paddingInches + (hairRenderer && hairStyle !== 'none' ? HAIR_MARGIN_INCHES : 0);
+    const f = rig.frame(width, height, padIn / EYE_DISTANCE_INCHES, hairHeadroom(hairStyle));
     if (f) f.meshPts = extendWithSkirt(f.pts, 3, topo);
     // (Re)paint the skin when the avatar changes or a new neutral face was captured.
     if (f?.reference && (painted.avatar !== avatarId || painted.version !== f.referenceVersion || painted.pattern !== showPattern)) {
@@ -250,7 +253,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, hair: hairRenderer ? { id: hairStyle, renderer: hairRenderer, overlap: hairOverlap } : null });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: padIn / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, hair: hairRenderer ? { id: hairStyle, renderer: hairRenderer, overlap: hairOverlap } : null });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {

@@ -6,7 +6,7 @@
 //   • eyes, brows and mouth are drawn straight from their own dots, on top.
 
 import { drawMouth } from './lipsync.js';
-import { headFromFace, previewHead, previewPose } from './hair3d.js';
+import { headFromFace, previewHead, previewPose, sideburnBands } from './hair3d.js';
 import { extendWithSkirt } from './topology.js';
 
 const TAU = Math.PI * 2;
@@ -902,6 +902,20 @@ function curveThrough(ctx, pts, move = true) {
  * @param line  hairline points in picture pixels (left → right)
  * @param mask  (ctx) => path of the mask
  */
+function drawSideburns(ctx, img, bands, mask, w, h) {
+  ctx.save();
+  mask(ctx);
+  ctx.clip();
+  ctx.beginPath();
+  for (const poly of bands) {
+    poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  }
+  ctx.clip();
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.restore();
+}
+
 function drawHairOverlap(ctx, img, line, mask, upPx, ied, style, w, h) {
   const far = Math.max(w, h) * 2;
   const above = (c) => {
@@ -983,6 +997,9 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0, hair = null) {
         return [x, yTop + depth * dip];
       });
       drawHairOverlap(ctx, img, line, maskEllipse, [0, -1], scale, skin.style, w, h);
+      const pose = previewPose(cx, eyeY, scale, yaw);
+      const bands = sideburnBands(head, hair.id === 'mohawk' ? 0.6 : 1).map((poly) => poly.map((p) => posePoint(pose, p)));
+      drawSideburns(ctx, img, bands, maskEllipse, w, h);
     }
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = skin.style.onBackground ?? skin.style.ink;
@@ -1031,8 +1048,10 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   // 3D hair, posed like your head. Drawn behind the mask here; at the end it's drawn again over the top
   // of the mask, down to the hairline (hairOverlap of the forehead), so it looks attached.
   let hairImg = null;
+  let hairHead = null;
   if (hair?.renderer && hair.id !== 'none' && f.head3d && f.reference) {
-    hairImg = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding, topo.brows), f.head3d, skin.style);
+    hairHead = headFromFace(f.reference, topo.faceOval, padding, topo.brows);
+    hairImg = hair.renderer.draw(hair.id, hairHead, f.head3d, skin.style);
     if (hairImg) ctx.drawImage(hairImg, 0, 0, w, h);
   }
   if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
@@ -1060,6 +1079,9 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   if (hairImg && (hair.overlap ?? 0.1) > 0) {
     const line = hairlineRef(f.reference, topo, padding, hair.overlap ?? 0.1).map((p) => posePoint(f.head3d, p));
     drawHairOverlap(ctx, hairImg, line, border, f.up, f.ied, skin.style, w, h);
+    // Sideburns: drawn over the mask too, just inside the border on each side.
+    const bands = sideburnBands(hairHead, hair.id === 'mohawk' ? 0.6 : 1).map((poly) => poly.map((p) => posePoint(f.head3d, p)));
+    drawSideburns(ctx, hairImg, bands, border, w, h);
   }
   if (wireframe) drawWireframe(ctx, f, topo);
   if (!f.present) {
