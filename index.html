@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Avatar Face Tracking</title>
+    <meta name="description" content="Be on camera without showing your face. Every one of your 478 face dots moves the avatar." />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"><span></span><span></span><i></i></div>
+        <div>
+          <h1>Avatar Face Tracking</h1>
+          <p class="tagline">Your expressions go out. Your face stays home.</p>
+        </div>
+      </div>
+      <div class="start" id="startButtons">
+        <button id="startCam" class="btn primary">Start camera</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="stage">
+        <figure class="panel">
+          <figcaption>
+            <span class="pill private">Only you see this</span>
+            Your camera
+            <span class="meta" id="trackMeta"></span>
+          </figcaption>
+          <div class="media cam mirrored" id="camBox">
+            <video id="camVideo" playsinline muted></video>
+            <canvas id="dotCanvas"></canvas>
+            <div class="placeholder" id="camPlaceholder">Camera off</div>
+          </div>
+        </figure>
+
+        <figure class="panel">
+          <figcaption>
+            <span class="pill live">Sent</span>
+            What your app sends
+            <span class="meta" id="renderMeta"></span>
+          </figcaption>
+          <div class="media out">
+            <canvas id="avatarCanvas" width="1280" height="720"></canvas>
+          </div>
+        </figure>
+      </section>
+
+      <p class="perf-hint" id="perfHint" role="status" hidden></p>
+      <p class="status" id="status" role="status">
+        Press <b>Start camera</b>. Face tracking runs inside this tab; nothing from your camera is uploaded.
+      </p>
+
+      <section class="controls">
+        <div class="group toggles">
+          <label><input type="checkbox" id="mirror" checked /> Mirror</label>
+          <label><input type="checkbox" id="pattern" checked /> Pattern</label>
+          <label><input type="checkbox" id="ears" checked /> Ears</label>
+          <label><input type="checkbox" id="showDots" checked /> Dots on my camera</label>
+          <label><input type="checkbox" id="showMesh" /> Show the mesh</label>
+          <label><input type="checkbox" id="shadows" checked /> Shadows</label>
+          <label class="slider" title="Your face's real shading from the camera: catches what the dots can't (double chin, eye sockets, smile lines). Reveals more of your real face.">
+            <input type="checkbox" id="realShadows" checked /> Real shadows
+            <input type="range" id="realStrength" min="0" max="100" value="60" />
+          </label>
+          <label class="slider" title="How much your expressions are amplified on the avatar. 1× = exactly your movements. Brows get the full amount, mouth and cheeks less, eyes none.">
+            Expressiveness <input type="range" id="expressiveness" min="1" max="3.5" step="0.1" value="2.5" /> <span id="expressValue">2.5×</span>
+          </label>
+          <label class="slider" title="Left: least delay (a little jitter). Right: smoothest (a little more delay).">
+            Smoothness <input type="range" id="smoothness" min="0" max="100" value="35" />
+          </label>
+          <label><input type="checkbox" id="hideCam" /> Hide my camera</label>
+          <label><input type="checkbox" id="badge" checked /> Badge</label>
+        </div>
+        <div class="group actions">
+          <button id="recenter" class="btn" disabled title="Look straight ahead, relaxed face, mouth closed">Recenter</button>
+          <button id="record" class="btn" disabled>● Record clip</button>
+          <button id="call" class="btn primary" disabled>Start test call</button>
+        </div>
+      </section>
+
+      <section class="call" id="callPanel" hidden>
+        <figure class="panel">
+          <figcaption><span class="pill remote">Received</span> The other person's screen</figcaption>
+          <div class="media">
+            <video id="remoteVideo" playsinline muted autoplay></video>
+          </div>
+        </figure>
+        <div class="proof">
+          <h2>What went over the call</h2>
+          <dl>
+            <div><dt>Tracks sent</dt><dd id="pTracks">–</dd></div>
+            <div><dt>Camera tracks sent</dt><dd id="pCamera" class="big">–</dd></div>
+            <div><dt>Resolution</dt><dd id="pRes">–</dd></div>
+            <div><dt>Bitrate</dt><dd id="pRate">–</dd></div>
+          </dl>
+          <p class="fine">
+            This is a real WebRTC connection between two peers in this tab, so you can see exactly what a
+            receiver gets. The camera track is never added to it.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Runs on <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker" target="_blank" rel="noopener">MediaPipe Face Landmarker</a>,
+      on your device. MIT licensed. Fork it and add it to your app.
+    </footer>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

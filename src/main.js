@@ -1,0 +1,265 @@
+// Demo page wiring. The reusable part lives in avatar-stream.js.
+
+import { createAvatarStream } from './avatar-stream.js';
+import { drawWaiting, drawBadge } from './avatars.js';
+import { startLoopbackCall } from './call-demo.js';
+
+const $ = (id) => document.getElementById(id);
+const avatarCanvas = $('avatarCanvas');
+const dotCanvas = $('dotCanvas');
+const dotCtx = dotCanvas.getContext('2d');
+
+let session = null;
+let call = null;
+let recorder = null;
+const currentAvatar = 'blob';
+let idleRunning = true;
+
+// ---------- status ----------
+
+function setStatus(message, kind = '') {
+  const el = $('status');
+  el.textContent = message;
+  el.className = `status ${kind}`;
+}
+
+function explain(err) {
+  switch (err?.name) {
+    case 'NotAllowedError':
+      return 'Camera permission was blocked. Allow it in the address bar, then try again.';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No camera found. Plug one in and try again.';
+    case 'NotReadableError':
+      return 'Your camera is busy in another app. Close it there and try again.';
+    case 'InsecureContextError':
+      return 'Open this page from http://localhost or https:// (not file://) so the browser allows the camera.';
+    case 'ModelLoadError':
+      return `Couldn't load the face model: ${err.message}. Check your connection, or run scripts/vendor.sh to keep a local copy.`;
+    default:
+      return `Something went wrong: ${err?.message ?? err}`;
+  }
+}
+
+// ---------- idle preview ----------
+
+function idle(now) {
+  if (!idleRunning) return;
+  const ctx = avatarCanvas.getContext('2d');
+  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000);
+  if ($('badge').checked) drawBadge(ctx, avatarCanvas.width, avatarCanvas.height);
+  requestAnimationFrame(idle);
+}
+
+// ---------- dots on the camera preview ----------
+
+function drawDots(result, video) {
+  if (!result) return;
+  if (dotCanvas.width !== video.videoWidth) {
+    dotCanvas.width = video.videoWidth;
+    dotCanvas.height = video.videoHeight;
+  }
+  dotCtx.clearRect(0, 0, dotCanvas.width, dotCanvas.height);
+  if (!$('showDots').checked) return;
+  const points = result.faceLandmarks?.[0];
+  if (!points) return;
+  const r = Math.max(1.5, dotCanvas.width / 500);
+  dotCtx.fillStyle = '#7dffb6';
+  for (const p of points) dotCtx.fillRect(p.x * dotCanvas.width - r / 2, p.y * dotCanvas.height - r / 2, r, r);
+}
+
+// ---------- why is it slow? ----------
+
+let slowSince = null;
+let lastHint = 0;
+/** Look at the numbers and say, in plain words, what's holding the frame rate back. */
+function explainSpeed(f, info) {
+  const now = performance.now();
+  if (now - lastHint < 1000) return;
+  lastHint = now;
+  const hint = $('perfHint');
+  const slow = f?.present && !info.calibrating && info.trackFps > 0 && info.trackFps < 24;
+  if (!slow) {
+    slowSince = null;
+    hint.hidden = true;
+    return;
+  }
+  slowSince ??= now;
+  if (now - slowSince < 3000) return; // only once it's been slow for a few seconds
+  let msg;
+  if (info.delegate === 'CPU') {
+    msg = 'The face model is running on your CPU, which is slow. Turn on "Use graphics acceleration when available" in your browser settings, then reload.';
+  } else if (info.renderer === '2d') {
+    msg = 'WebGL is turned off in this browser, so the avatar is drawn the slow way. Turn on graphics acceleration in your browser settings, then reload.';
+  } else if (info.cameraFps && info.cameraFps < 22) {
+    msg = `Your camera is only sending ${info.cameraFps} frames a second. That's usually low light: webcams slow down to take longer exposures. Add light in front of you (a lamp or a window), or check your camera app's settings for a low-light or frame-rate option.`;
+  } else if (info.detectMs > 30) {
+    msg = `The face model takes ${info.detectMs} ms per frame on this machine. Close other heavy tabs or apps, and plug in if you're on battery (power saving slows the browser).`;
+  } else if (info.drawMs > 25) {
+    msg = `Drawing the avatar takes ${info.drawMs} ms per frame here. Try turning off Real shadows, and plug in if you're on battery.`;
+  } else {
+    msg = 'Tracking is slower than it should be. If you are on battery, plug in (power saving slows the browser), and close other tabs that use the camera or GPU.';
+  }
+  hint.textContent = `Running at ${info.trackFps} fps. ${msg}`;
+  hint.hidden = false;
+}
+
+// ---------- start ----------
+
+async function start() {
+  $('startCam').disabled = true;
+  try {
+    session = await createAvatarStream({
+      canvas: avatarCanvas,
+      video: $('camVideo'),
+      avatar: currentAvatar,
+      mirror: $('mirror').checked,
+      badge: $('badge').checked,
+      wireframe: $('showMesh').checked,
+      shadows: $('shadows').checked,
+      realShadows: realShadowStrength(),
+      smoothness: Number($('smoothness').value) / 100,
+      expressiveness: Number($('expressiveness').value),
+      pattern: $('pattern').checked,
+      ears: $('ears').checked,
+      tracker: window.AVATAR_TEST_TRACKER, // only set by automated tests
+      onStatus: (m) => setStatus(m),
+      onFrame: (f, result, info) => {
+        drawDots(result, $('camVideo'));
+        $('renderMeta').textContent = info.delayMs
+          ? `${info.delayIncludesCamera ? 'camera → avatar' : 'processing'} ${info.delayMs} ms`
+          : '';
+        $('renderMeta').title = info.delayIncludesCamera
+          ? 'Time from the camera capturing a frame to the avatar being drawn from it.'
+          : 'Time to track a frame and draw the avatar (this browser does not report camera capture times).';
+        $('trackMeta').textContent = !f
+          ? 'looking for your face…'
+          : info.calibrating
+            ? 'hold still, mouth closed…'
+            : f.present
+              ? `camera ${info.cameraFps || info.cameraFpsSetting || '?'} fps · tracking ${info.trackFps} fps · model ${info.detectMs} ms on ${info.delegate}`
+              : 'no face found';
+        explainSpeed(f, info);
+      },
+    });
+  } catch (err) {
+    console.error(err);
+    setStatus(explain(err), 'error');
+    $('startCam').disabled = false;
+    return;
+  }
+  idleRunning = false;
+  $('camPlaceholder').hidden = true;
+  for (const id of ['recenter', 'record', 'call']) $(id).disabled = false;
+  $('startButtons').hidden = true;
+  window.avatarSession = session;
+  if (!session.supportsRealShadows) {
+    $('realShadows').checked = false;
+    $('realShadows').disabled = $('realStrength').disabled = true;
+    $('realShadows').parentElement.title = 'Real shadows need WebGL, which this browser has turned off.';
+  }
+}
+
+// ---------- recording (for your reel) ----------
+
+function pickMime() {
+  const options = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  return options.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) ?? '';
+}
+
+function toggleRecording() {
+  const btn = $('record');
+  if (recorder) {
+    recorder.stop();
+    return;
+  }
+  const mimeType = pickMime();
+  const chunks = [];
+  recorder = new MediaRecorder(session.stream, mimeType ? { mimeType, videoBitsPerSecond: 8_000_000 } : undefined);
+  const started = performance.now();
+  const tick = setInterval(() => {
+    const s = Math.floor((performance.now() - started) / 1000);
+    btn.textContent = `■ Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }, 250);
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    clearInterval(tick);
+    const type = recorder.mimeType || 'video/webm';
+    const blob = new Blob(chunks, { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `avatar-${currentAvatar}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    recorder = null;
+    btn.textContent = '● Record clip';
+    btn.classList.remove('recording');
+    setStatus('Clip saved to your downloads.');
+  };
+  recorder.start(250);
+  btn.classList.add('recording');
+}
+
+// ---------- test call ----------
+
+async function toggleCall() {
+  const btn = $('call');
+  if (call) {
+    call.stop();
+    call = null;
+    $('callPanel').hidden = true;
+    btn.textContent = 'Start test call';
+    return;
+  }
+  btn.disabled = true;
+  $('callPanel').hidden = false;
+  try {
+    call = await startLoopbackCall(session.stream, $('remoteVideo'), {
+      cameraTracks: session.camera?.getTracks() ?? [],
+      onStats: (r) => {
+        $('pTracks').textContent = r.audioSent ? 'avatar + voice' : 'avatar only';
+        $('pCamera').textContent = String(r.cameraTracksSent);
+        $('pRes').textContent = r.width ? `${r.width}×${r.height} · ${r.fps} fps` : 'connecting…';
+        $('pRate').textContent = r.kbps ? `${(r.kbps / 1000).toFixed(1)} Mbps` : '–';
+      },
+    });
+    btn.textContent = 'End test call';
+    $('callPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    setStatus(`Test call failed: ${err.message}`, 'error');
+    $('callPanel').hidden = true;
+  }
+  btn.disabled = false;
+}
+
+// ---------- wire up ----------
+
+$('startCam').onclick = start;
+$('recenter').onclick = () => {
+  session?.recenter();
+  setStatus('Recentering: look straight ahead with a relaxed face and your mouth closed.');
+};
+$('record').onclick = toggleRecording;
+$('call').onclick = toggleCall;
+$('mirror').onchange = (e) => {
+  session?.setMirror(e.target.checked);
+  $('camBox').classList.toggle('mirrored', e.target.checked);
+};
+$('badge').onchange = (e) => session?.setBadge(e.target.checked);
+$('pattern').onchange = (e) => session?.setPattern(e.target.checked);
+$('ears').onchange = (e) => session?.setEars(e.target.checked);
+$('showMesh').onchange = (e) => session?.setWireframe(e.target.checked);
+$('shadows').onchange = (e) => session?.setShadows(e.target.checked);
+$('smoothness').oninput = (e) => session?.setSmoothness(Number(e.target.value) / 100);
+$('expressiveness').oninput = (e) => {
+  $('expressValue').textContent = `${Number(e.target.value).toFixed(1)}×`;
+  session?.setExpressiveness(Number(e.target.value));
+};
+function realShadowStrength() {
+  return $('realShadows').checked ? Number($('realStrength').value) / 100 : 0;
+}
+$('realShadows').onchange = $('realStrength').oninput = () => session?.setRealShadows(realShadowStrength());
+$('hideCam').onchange = (e) => $('camBox').classList.toggle('hidden', e.target.checked);
+$('showDots').onchange = () => dotCtx.clearRect(0, 0, dotCanvas.width, dotCanvas.height);
+
+requestAnimationFrame(idle);

@@ -1,0 +1,12 @@
+{
+  "name": "avatar-face-tracking",
+  "version": "1.0.0",
+  "description": "Be on camera without showing your face: a live cartoon avatar driven by on-device face tracking.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "npx --yes serve -l 8080 .",
+    "vendor": "sh scripts/vendor.sh"
+  },
+  "keywords": ["avatar", "face-tracking", "mediapipe", "webrtc", "privacy", "vtuber"]
+}
