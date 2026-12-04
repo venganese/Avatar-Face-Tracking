@@ -855,7 +855,7 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
     drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t);
@@ -865,6 +865,8 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   skin.background(ctx, w, h, t);
   ctx.save();
   const pad = padding * f.ied; // padding is in eye-distances
+  // Smoke first: it rises off the border line and drifts behind the head.
+  if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
   if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
   const border = skin.head(ctx, f, topo, t, pad);
   ctx.restore();

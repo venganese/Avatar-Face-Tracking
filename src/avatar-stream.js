@@ -12,6 +12,7 @@ import { buildTopology, addSkirt, extendWithSkirt } from './topology.js';
 import { FaceRig } from './face-rig.js';
 import { createMeshRenderer } from './mesh-renderer.js';
 import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
+import { Smoke } from './smoke.js';
 
 /**
  * @param {object} [options]
@@ -22,6 +23,7 @@ import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
  * @param {number} [options.smoothness=0.35]  0 = least delay (a little jitter) … 1 = smoothest
  * @param {boolean} [options.pattern=true]     painted dark-red pattern on the face
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
+ * @param {boolean} [options.smoke=true]       smoke rising off the mask's border, drifting backward
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
  *        (measured with your own face: the distance between your eye centres is ~2.5 inches on most adults)
@@ -52,6 +54,7 @@ export async function createAvatarStream(options = {}) {
     expressiveness = 2.5,
     pattern = true,
     ears = true,
+    smoke = true,
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -134,6 +137,8 @@ export async function createAvatarStream(options = {}) {
   let paddingInches = padding;
   let showPattern = pattern;
   let showEars = ears;
+  let showSmoke = smoke;
+  const smokeFx = new Smoke();
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
   const applyLighting = () => {
@@ -223,7 +228,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
@@ -299,6 +304,11 @@ export async function createAvatarStream(options = {}) {
     },
     setEars(on) {
       showEars = on;
+    },
+    /** Smoke off the border on or off. */
+    setSmoke(on) {
+      showSmoke = on;
+      if (!on) smokeFx.reset();
     },
     /** The painted face pattern on or off. */
     setPattern(on) {
