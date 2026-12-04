@@ -85,9 +85,9 @@ export class RealMouth {
     g.filter = 'contrast(1.7) saturate(1.7) brightness(1.15)';
     g.drawImage(video, x0, y0, sw, sh, 0, 0, cw, ch);
     g.filter = 'none';
-    // Warm it toward the mask's mouth colour in the shadows.
+    // A slight tint so it sits with the mask's colours.
     g.globalCompositeOperation = 'multiply';
-    g.fillStyle = 'rgb(255, 205, 195)';
+    g.fillStyle = 'rgb(240, 232, 226)';
     g.fillRect(0, 0, cw, ch);
     g.globalCompositeOperation = 'source-over';
 

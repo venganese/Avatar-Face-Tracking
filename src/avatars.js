@@ -365,45 +365,127 @@ function drawEyes(ctx, f, topo, st) {
       return;
     }
 
+    // ---- Realistic eye ----
+    const eyeR = Math.max(...ids.map((id) => Math.hypot(P(id)[0] - cx, P(id)[1] - cy))) || ied * 0.2;
+    // Whites: off-white, a little darker toward the corners.
     loop();
-    ctx.fillStyle = st.eyeWhite;
+    const white = ctx.createRadialGradient(cx, cy, eyeR * 0.1, cx, cy, eyeR * 1.05);
+    white.addColorStop(0, st.eyeWhite);
+    white.addColorStop(0.7, '#e6e0d4');
+    white.addColorStop(1, '#c9c0b2');
+    ctx.fillStyle = white;
     ctx.fill();
     ctx.save();
     loop();
     ctx.clip();
+    // Pink inner corner (towards the nose).
+    {
+      const towardNose = Math.sign(f.pts[(topo.eyes[1 - k][0] ?? ids[0]) * 3] - cx) || 1;
+      ctx.beginPath();
+      ctx.ellipse(cx + towardNose * eyeR * 0.92, cy + eyeR * 0.05, eyeR * 0.22, eyeR * 0.3, 0, 0, TAU);
+      ctx.fillStyle = 'rgba(214, 140, 140, 0.55)';
+      ctx.fill();
+    }
     const iris = topo.irises[k];
     let ix = cx;
     let iy = cy;
     let ir = ied * 0.1;
     if (iris?.length) {
       [ix, iy] = centroid(pts, iris);
-      ir = iris.reduce((s, id) => s + Math.hypot(pts[id * 3] - ix, pts[id * 3 + 1] - iy), 0) / iris.length;
+      ir = iris.reduce((s2, id) => s2 + Math.hypot(pts[id * 3] - ix, pts[id * 3 + 1] - iy), 0) / iris.length;
       ir *= S * st.irisScale;
       [ix, iy] = gaze(f, ids, iris, cx, cy, ix, iy, ir, P, st);
     } else {
       ir *= S * st.irisScale;
     }
+    // Iris: lighter around the pupil, darker toward a crisp limbal ring.
+    const ig = ctx.createRadialGradient(ix, iy, ir * 0.3, ix, iy, ir);
+    ig.addColorStop(0, st.irisLight ?? st.iris);
+    ig.addColorStop(0.55, st.iris);
+    ig.addColorStop(0.86, st.iris);
+    ig.addColorStop(1, st.irisRing ?? st.ink);
     ctx.beginPath();
     ctx.arc(ix, iy, ir, 0, TAU);
-    ctx.fillStyle = st.iris;
+    ctx.fillStyle = ig;
+    ctx.fill();
+    // Fine radial fibres.
+    ctx.lineWidth = Math.max(0.6, ir * 0.04);
+    for (let a = 0; a < 28; a++) {
+      const th = (a / 28) * TAU + 0.3 * Math.sin(a * 7.1);
+      const r0 = ir * (0.42 + 0.06 * Math.sin(a * 3.3));
+      const r1 = ir * (0.8 + 0.12 * Math.sin(a * 5.7));
+      ctx.beginPath();
+      ctx.moveTo(ix + Math.cos(th) * r0, iy + Math.sin(th) * r0);
+      ctx.lineTo(ix + Math.cos(th) * r1, iy + Math.sin(th) * r1);
+      ctx.strokeStyle = a % 2 ? 'rgba(255, 225, 170, 0.22)' : 'rgba(30, 15, 5, 0.25)';
+      ctx.stroke();
+    }
+    // Pupil.
+    ctx.beginPath();
+    ctx.arc(ix, iy, ir * 0.38, 0, TAU);
+    ctx.fillStyle = '#0b0807';
+    ctx.fill();
+    // Shadow from the upper lid across the top of the eye.
+    {
+      const up = f.up;
+      const top = [cx + up[0] * eyeR * 0.75, cy + up[1] * eyeR * 0.75];
+      const mid = [cx - up[0] * eyeR * 0.1, cy - up[1] * eyeR * 0.1];
+      const sh = ctx.createLinearGradient(top[0], top[1], mid[0], mid[1]);
+      sh.addColorStop(0, 'rgba(45, 30, 25, 0.45)');
+      sh.addColorStop(1, 'rgba(45, 30, 25, 0)');
+      loop();
+      ctx.fillStyle = sh;
+      ctx.fill();
+    }
+    // Catchlights: a main reflection up and to one side, a faint one opposite.
+    ctx.beginPath();
+    ctx.ellipse(ix - ir * 0.32, iy - ir * 0.36, ir * 0.2, ir * 0.15, -0.5, 0, TAU);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(ix, iy, ir * 0.5, 0, TAU);
-    ctx.fillStyle = st.ink;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ix - ir * 0.35, iy - ir * 0.38, ir * 0.28, 0, TAU);
-    ctx.fillStyle = '#fff';
+    ctx.arc(ix + ir * 0.3, iy + ir * 0.32, ir * 0.07, 0, TAU);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.fill();
     ctx.restore();
 
-    loop();
-    ctx.lineWidth = ied * 0.028;
-    ctx.stroke();
+    // Lids: a fine upper lid line with a few lashes, a faint lower lid.
     if (arcs) {
+      const upper = arcs.upper.map(P);
       ctx.beginPath();
-      arcs.upper.forEach((id, i) => (i ? ctx.lineTo(...P(id)) : ctx.moveTo(...P(id))));
+      upper.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
       ctx.lineWidth = ied * st.lid;
+      ctx.strokeStyle = st.ink;
+      ctx.stroke();
+      // A few soft, curved lashes, longer toward the outer corner (which end is outer: away from the nose).
+      ctx.lineWidth = Math.max(0.7, ied * 0.009);
+      ctx.globalAlpha = 0.75;
+      const n = upper.length;
+      const otherEye = centroid(pts, topo.eyes[1 - k] ?? ids);
+      const outerAtEnd = Math.hypot(upper[n - 1][0] - otherEye[0], upper[n - 1][1] - otherEye[1]) > Math.hypot(upper[0][0] - otherEye[0], upper[0][1] - otherEye[1]);
+      for (let i = 1; i < n - 1; i += 2) {
+        const t = outerAtEnd ? i / (n - 1) : 1 - i / (n - 1); // 0 = inner corner, 1 = outer corner
+        if (t < 0.3) continue;
+        const [x, y] = upper[i];
+        const out = [(x - cx) / eyeR, (y - cy) / eyeR];
+        const len = ied * (0.018 + 0.03 * t);
+        const tip = [x + (out[0] * 0.5 + f.up[0]) * len, y + (out[1] * 0.5 + f.up[1]) * len];
+        const bend = [x + f.up[0] * len * 0.7, y + f.up[1] * len * 0.7];
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(bend[0], bend[1], tip[0], tip[1]);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const lower = arcs.lower.map(P);
+      ctx.beginPath();
+      lower.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+      ctx.lineWidth = ied * 0.012;
+      ctx.globalAlpha = 0.45;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else {
+      loop();
+      ctx.lineWidth = ied * 0.02;
       ctx.stroke();
     }
     ctx.restore();
@@ -525,13 +607,13 @@ const blob = {
   id: 'blob',
   label: 'Mask',
   style: {
-    // Vermillion, like a sunset: warm highlights from the light above, deep red shadows.
-    skin: '#e34234', ink: '#1d1b2e', brow: '#1d1b2e', lip: '#7e2618', // brownish red, like the painted pattern lipLine: null,
-    mouth: '#3a0d0c', tongue: '#ff9b86', teeth: '#fff8f2', shadow: '#5e0f0b', shade: 0.5, shine: 0.35,
+    // Pale sage-white, like painted marble: soft olive shadows, a faint yellow-green sheen on top.
+    skin: '#dde4d3', ink: '#1d1b2e', brow: '#1d1b2e', lip: '#b3a29b', // pale mauve-grey lips
+    mouth: '#2e2426', tongue: '#d98c8c', teeth: '#fbfbf5', shadow: '#6f7a62', shade: 0.45, shine: 0.4,
     onBackground: '#e9eaee', // text and marks drawn on the background
-    glow: '#ffb347', // sunset-orange light on top of the head
-    pattern: '#6e0f0b', patternOpacity: 0.42, // painted face pattern: dark red, low opacity
-    eyeWhite: '#ffffff', iris: '#3a2f7a', eyeScale: [1.4, 2.3], irisScale: 1.15, browWeight: 0.95, gazeGain: [2.2, 1.6], lid: 0.06, mouthLine: 0.045,
+    glow: '#eef3b0', // pale yellow-green sheen on top of the head
+    pattern: '#7d8870', patternOpacity: 0.35, // painted face pattern: soft olive, low opacity
+    eyeWhite: '#f3efe6', iris: '#6b4423', irisLight: '#a8783f', irisRing: '#24160d', eyeScale: [1.12, 1.3], irisScale: 1.0, browWeight: 0.95, gazeGain: [1.6, 1.3], lid: 0.03, mouthLine: 0.045,
   },
   background(ctx, w, h) {
     gradientBackground(ctx, w, h, '#3b3d44', '#26272c', 'rgba(255,255,255,0.05)');

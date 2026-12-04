@@ -503,10 +503,11 @@ void main() {
   vec3 n = normalize(vN);
   vec3 L = normalize(vec3(0.0, -1.0, -0.85));   // light from above, a little in front (same as the face)
   float d = dot(n, L);
-  vec3 col = d > 0.45 ? min(c * 1.25 + 0.06, vec3(1.0)) : d > -0.15 ? c : c * 0.62;
+  // Highlight = a step toward white (not a multiply, which turns pale colours pure white).
+  vec3 col = d > 0.45 ? mix(c, vec3(1.0), 0.22) : d > -0.15 ? c : c * 0.72;
   vec3 H = normalize(L + vec3(0.0, 0.0, -1.0));
   float s = dot(n, H);
-  if (s > 0.93) col = mix(col, vec3(1.0), 0.35);   // a small cartoon shine
+  if (s > 0.95) col = mix(col, vec3(1.0), 0.3);   // a small cartoon shine
   gl_FragColor = vec4(col, 1.0);
 }`;
 

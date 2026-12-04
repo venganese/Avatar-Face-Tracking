@@ -34,7 +34,7 @@ export class Smoke {
     this.rate = rate; // puffs per second along the whole line
     this.opacity = opacity;
     this.grey = puffSprite(212, 202, 214);
-    this.warm = puffSprite(255, 168, 120); // a sunset tint while a puff is still near the line
+    this.warm = puffSprite(226, 234, 190); // a pale yellow-green tint while a puff is still near the line
     this.puffs = [];
     this.carry = 0;
     this.lastT = null;
