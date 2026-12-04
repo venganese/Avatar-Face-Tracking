@@ -30,15 +30,14 @@ async function importFirst(urls) {
   throw error;
 }
 
-export async function createFaceTracker({ onStatus = () => {}, hands = false } = {}) {
+export async function createFaceTracker({ onStatus = () => {} } = {}) {
   const useLocal = await exists(LOCAL.model);
   const source = useLocal ? LOCAL : REMOTE;
   onStatus(useLocal ? 'Loading the face model from ./vendor…' : 'Loading the face model (one-time download)…');
 
-  const { FaceLandmarker, HandLandmarker, FilesetResolver } = await importFirst(source.bundleUrls);
+  const { FaceLandmarker, FilesetResolver } = await importFirst(source.bundleUrls);
 
   let landmarker;
-  let handLandmarker = null;
   let delegate = 'GPU';
   let fileset;
   try {
@@ -67,23 +66,6 @@ export async function createFaceTracker({ onStatus = () => {}, hands = false } =
     throw error;
   }
 
-  // Hands (optional): 21 dots per hand. If the hand model can't load, the face still works.
-  if (hands && HandLandmarker) {
-    onStatus('Loading the hand model…');
-    try {
-      handLandmarker = await HandLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: source.handModel, delegate },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.5,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
-    } catch (err) {
-      console.warn('[avatar] hand model unavailable; continuing without hands', err);
-    }
-  }
-
   const L = FaceLandmarker;
   const connections = {
     tesselation: L.FACE_LANDMARKS_TESSELATION,
@@ -98,7 +80,6 @@ export async function createFaceTracker({ onStatus = () => {}, hands = false } =
   };
 
   let lastTimestamp = 0;
-  let lastHandTimestamp = 0;
   return {
     source: useLocal ? 'local' : 'cdn',
     connections,
@@ -110,19 +91,8 @@ export async function createFaceTracker({ onStatus = () => {}, hands = false } =
       lastTimestamp = ts;
       return landmarker.detectForVideo(video, ts);
     },
-    /** True when the hand model loaded. */
-    hasHands: Boolean(handLandmarker),
-    handConnections: HandLandmarker?.HAND_CONNECTIONS ?? [],
-    /** { landmarks: [[21 × {x, y, z}], …], handedness: [[{ categoryName }], …] } */
-    detectHands(video, now) {
-      if (!handLandmarker) return null;
-      const ts = Math.max(Math.round(now), lastHandTimestamp + 1);
-      lastHandTimestamp = ts;
-      return handLandmarker.detectForVideo(video, ts);
-    },
     close() {
       landmarker.close();
-      handLandmarker?.close();
     },
   };
 }

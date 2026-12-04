@@ -19,7 +19,4 @@ done
 echo "Downloading the face model…"
 curl -fL --progress-bar -o vendor/face_landmarker.task "$MODEL"
 
-echo "Downloading the hand model…"
-curl -fL --progress-bar -o vendor/hand_landmarker.task "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-
 echo "Done. Everything now loads from ./vendor."

@@ -122,7 +122,6 @@ async function start() {
       expressiveness: Number($('expressiveness').value),
       pattern: $('pattern').checked,
       ears: $('ears').checked,
-      hands: $('hands').checked,
       tracker: window.AVATAR_TEST_TRACKER, // only set by automated tests
       onStatus: (m) => setStatus(m),
       onFrame: (f, result, info) => {
@@ -154,11 +153,6 @@ async function start() {
   for (const id of ['recenter', 'record', 'call']) $(id).disabled = false;
   $('startButtons').hidden = true;
   window.avatarSession = session;
-  if (!session.supportsHands) {
-    $('hands').checked = false;
-    $('hands').disabled = true;
-    $('hands').parentElement.title = "The hand model couldn't load, so hands are off.";
-  }
   if (!session.supportsRealShadows) {
     $('realShadows').checked = false;
     $('realShadows').disabled = $('realStrength').disabled = true;
@@ -254,7 +248,6 @@ $('mirror').onchange = (e) => {
 $('badge').onchange = (e) => session?.setBadge(e.target.checked);
 $('pattern').onchange = (e) => session?.setPattern(e.target.checked);
 $('ears').onchange = (e) => session?.setEars(e.target.checked);
-$('hands').onchange = (e) => session?.setHands(e.target.checked);
 $('showMesh').onchange = (e) => session?.setWireframe(e.target.checked);
 $('shadows').onchange = (e) => session?.setShadows(e.target.checked);
 $('smoothness').oninput = (e) => session?.setSmoothness(Number(e.target.value) / 100);
