@@ -202,15 +202,28 @@ const around = (deg) => [Math.sin(deg * DEG), 0, -Math.cos(deg * DEG)];
  */
 export function headAnchor(ref, topo, pad) {
   const oval = topo.faceOval;
-  let minX = Infinity, maxX = -Infinity, topId = oval[0];
+  const P = (id) => [ref[id * 3], ref[id * 3 + 1], ref[id * 3 + 2]];
+  let minX = Infinity, maxX = -Infinity, topId = oval[0], chinId = oval[0];
   for (const id of oval) {
     minX = Math.min(minX, ref[id * 3]);
     maxX = Math.max(maxX, ref[id * 3]);
     if (ref[id * 3 + 1] < ref[topId * 3 + 1]) topId = id;
+    if (ref[id * 3 + 1] > ref[chinId * 3 + 1]) chinId = id;
   }
-  const cx = (minX + maxX) / 2;
-  // Ears: a little below the eye line, at the outline's edge there (and its depth).
+  // Your head's own axes (not the camera's): across the eyes, chin → forehead, and the way the face points.
+  // With a phone held low the camera looks up at you, and these differ a lot from the camera's axes.
+  const eyeC = (ids) => ids.reduce((a, id) => add(a, mul(P(id), 1 / ids.length)), [0, 0, 0]);
+  let [eL, eR] = topo.eyes.map(eyeC);
+  if (eL[0] > eR[0]) [eL, eR] = [eR, eL];
+  const across = norm(sub(eR, eL));
+  const upRaw = sub(P(topId), P(chinId));
+  const up = norm(sub(upRaw, mul(across, dot(upRaw, across))));
+  const fwd = norm(cross(across, up)); // toward the camera
+  const B = { across, down: mul(up, -1), away: mul(fwd, -1) };
+  const half = (maxX - minX) / 2 + pad;
+  const topRef = add(P(topId), mul(up, pad)); // the top of the border line
   const earY = 0.25;
+  const cx = (minX + maxX) / 2;
   const earIds = [-1, 1].map((sg) => {
     let best = null;
     for (const id of oval) {
@@ -219,24 +232,30 @@ export function headAnchor(ref, topo, pad) {
     }
     return best;
   });
-  const sides = earIds.map((id, i) => (id == null ? [cx + (i ? 1 : -1), earY, 0.6] : [ref[id * 3] + (i ? 1 : -1) * pad, ref[id * 3 + 1], ref[id * 3 + 2]]));
-  return {
-    pad,
-    // The dots each thing is pinned to (props: the top of the face outline; ears: the outline's edge at ear height).
-    topId,
-    earIds,
-    topRef: [ref[topId * 3], ref[topId * 3 + 1] - pad, ref[topId * 3 + 2]],
-    cx,
-    half: (maxX - minX) / 2 + pad,
-    top: ref[topId * 3 + 1] - pad, // the top of the border line
-    zTop: ref[topId * 3 + 2],
-    ears: sides,
+  const ears = earIds.map((id, i) => (id == null ? [cx + (i ? 1 : -1), earY, 0.6] : add(P(id), mul(across, (i ? 1 : -1) * pad))));
+  return anchorFrom({ half, topRef, B, ears, earIds, topId, pad });
+}
+
+/** Wrap measurements: `local` is the same head upright, with the top of the border at the origin. */
+function anchorFrom(H) {
+  const toLocal = (p) => {
+    const d = sub(p, H.topRef);
+    return [dot(d, H.B.across), dot(d, H.B.down), dot(d, H.B.away)];
   };
+  H.local = { cx: 0, top: 0, zTop: 0, half: H.half, ears: H.ears.map(toLocal) };
+  return H;
 }
 
 /** A generic head for the preview before the camera starts. */
 export function previewAnchor() {
-  return { cx: 0, half: 1.16, top: -1.15, zTop: 0, ears: [[-1.16, 0.25, 0.35], [1.16, 0.25, 0.35]], pad: 0 };
+  return anchorFrom({
+    half: 1.16,
+    topRef: [0, -1.15, 0],
+    B: { across: [1, 0, 0], down: [0, 1, 0], away: [0, 0, 1] },
+    ears: [[-1.16, 0.25, 0.35], [1.16, 0.25, 0.35]],
+    earIds: [null, null],
+    pad: 0,
+  });
 }
 
 /**
@@ -270,7 +289,7 @@ export function pinOffsets(H, f) {
 
 /** Ears: one group per side, floating a small gap outside the border, angled to face out and forward. */
 function buildEars(H) {
-  return H.ears.map((p, i) => {
+  return H.local.ears.map((p, i) => {
     const sg = i === 0 ? -1 : 1;
     const m = new Mesh();
     const gap = 0.07;
@@ -294,8 +313,9 @@ function buildEars(H) {
 }
 
 /** Props: groups of meshes (a group can move on its own each frame). */
-function buildProp(id, H) {
-  const T = [H.cx, H.top + 0.02, H.zTop + 0.45]; // the crown of the head, just behind the top of the mask
+function buildProp(id, H0) {
+  const H = H0.local;
+  const T = [0, 0.02, 0.5]; // the crown of the head, just behind the top of the mask
   const R = Math.min(H.half * 0.72, 0.72);
   const at = (deg, r = R, lift = 0) => add(add(T, mul(around(deg), r)), mul(UP, lift));
   const G = [];
@@ -325,7 +345,7 @@ function buildProp(id, H) {
   } else if (id === 'horns') {
     for (const sg of [-1, 1]) {
       const m = group();
-      const base = at(sg * 52, R * 0.95, -0.02);
+      const base = at(sg * 52, R * 0.95, 0.07);
       const out = around(sg * 90);
       const path = curve([base, add(add(base, mul(UP, 0.22)), mul(out, 0.03)), add(add(base, mul(UP, 0.4)), mul(out, 0.14)), add(add(add(base, mul(UP, 0.48)), mul(out, 0.3)), [0, 0, -0.04])], 5);
       tube(m, path, taper(path, [0.13, 0.1, 0.06, 0.0]), (t) => HORN.map((c) => c * (1 - 0.55 * t)), { sides: 10 });
@@ -345,7 +365,7 @@ function buildProp(id, H) {
     const cols = [YELLOW, PINK, CREAM];
     for (let k = 0; k < 11; k++) {
       const deg = -125 + k * 25;
-      const c = at(deg, R * 1.02, 0.06);
+      const c = at(deg, R * 1.02, 0.1);
       const face = norm(add(around(deg), mul(UP, 0.6)));
       const a = norm(cross(face, UP));
       const b = cross(face, a);
@@ -372,7 +392,7 @@ function buildProp(id, H) {
       G[G.length - 1].side = sg;
     }
   } else if (id === 'sprout') {
-    const base = add(T, mul(UP, -0.02));
+    const base = add(T, mul(UP, 0.16)); // on the dome's surface
     const m = group(base);
     const top = add(base, mul(UP, 0.45));
     const path = curve([base, add(base, [-0.05, -0.22, 0]), top], 6);
@@ -408,6 +428,37 @@ function buildProp(id, H) {
     G[1].anim = 'spin';
   }
   return G;
+}
+
+
+/** Move models built upright (local space) onto the head: rotate into its axes, then to the top of the border. */
+function place(groups, H) {
+  const { across, down, away } = H.B;
+  const R = (v) => add(add(mul(across, v[0]), mul(down, v[1])), mul(away, v[2]));
+  for (const g of groups) {
+    const m = g.mesh;
+    for (let i = 0; i < m.pos.length; i += 3) {
+      const p = add(H.topRef, R([m.pos[i], m.pos[i + 1], m.pos[i + 2]]));
+      const n = R([m.nor[i], m.nor[i + 1], m.nor[i + 2]]);
+      m.pos[i] = p[0]; m.pos[i + 1] = p[1]; m.pos[i + 2] = p[2];
+      m.nor[i] = n[0]; m.nor[i + 1] = n[1]; m.nor[i + 2] = n[2];
+    }
+    g.pivot = add(H.topRef, R(g.pivot));
+    g.up = mul(down, -1);
+    g.away = away;
+  }
+  return groups;
+}
+
+/**
+ * An invisible head dome (depth only): hides whatever is behind your head (the back of a crown ring,
+ * the far side of a hat), so props look worn rather than pasted on.
+ */
+function occluder(H) {
+  const m = new Mesh();
+  const half = H.local.half;
+  ball(m, [0, 0.62, 0.5], [half * 0.95, 0.8, 0.95], [0, 0, 0], undefined, 24, 16);
+  return place([{ mesh: m, pivot: [0, 0, 0] }], H);
 }
 
 // ---------- rendering ----------
@@ -547,11 +598,13 @@ export function createPropRenderer(width, height) {
       // This part's own motion.
       let local = I3;
       let off = [0, 0, 0];
-      if (g.anim === 'bob') off = [0, -Math.sin(t * 2) * 0.04, 0];
-      else if (g.anim === 'earbob') off = [0, -Math.sin(t * 2.1 + g.side * 1.3) * 0.06, 0];
-      else if (g.anim === 'wobble') local = rotAbout([0, 0, 1], Math.sin(t * 3.1 + g.side) * 0.12);
-      else if (g.anim === 'sway') local = rotAbout([0, 0, 1], Math.sin(t * 1.8) * 0.12);
-      else if (g.anim === 'spin') local = rotAbout(UP, t * 14);
+      const up = g.up ?? UP;
+      const away = g.away ?? [0, 0, 1];
+      if (g.anim === 'bob') off = mul(up, Math.sin(t * 2) * 0.04);
+      else if (g.anim === 'earbob') off = mul(up, Math.sin(t * 2.1 + g.side * 1.3) * 0.06);
+      else if (g.anim === 'wobble') local = rotAbout(away, Math.sin(t * 3.1 + g.side) * 0.12);
+      else if (g.anim === 'sway') local = rotAbout(away, Math.sin(t * 1.8) * 0.12);
+      else if (g.anim === 'spin') local = rotAbout(up, t * 14);
       gl.uniformMatrix3fv(u.uLocal, false, colMajor(local));
       gl.uniform3fv(u.uPivot, g.pivot);
       gl.uniform3fv(u.uOff, off);
@@ -564,6 +617,14 @@ export function createPropRenderer(width, height) {
       }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.bufs.idx);
       gl.cullFace(gl.BACK);
+      if (g.hidden) {
+        // Depth only: hides what's behind it, draws nothing.
+        gl.colorMask(false, false, false, false);
+        gl.uniform1f(u.uOutline, 0);
+        gl.drawElements(gl.TRIANGLES, g.count, g.type, 0);
+        gl.colorMask(true, true, true, true);
+        continue;
+      }
       gl.uniform1f(u.uInk, 0);
       gl.uniform1f(u.uOutline, 0);
       gl.drawElements(gl.TRIANGLES, g.count, g.type, 0);
@@ -577,19 +638,23 @@ export function createPropRenderer(width, height) {
     return canvas;
   }
 
-  const keyOf = (H) => `${H.cx.toFixed(2)},${H.half.toFixed(2)},${H.top.toFixed(2)},${H.zTop.toFixed(2)},${H.ears.flat().map((v) => v.toFixed(2))}`;
+  const keyOf = (H) => [H.half, ...H.topRef, ...H.B.across, ...H.B.down, ...H.ears.flat()].map((v) => v.toFixed(2)).join(',');
 
   return {
     canvas,
     /** Draw the two ears (floating, bobbing). Returns the canvas to draw behind the mask. */
     ears(H, pose, style, t, earPix = null) {
-      const groups = groupsFor(`ears|${keyOf(H)}`, () => buildEars(H).map((g) => ({ ...g, anim: 'earbob' })));
+      const groups = groupsFor(`ears|${keyOf(H)}`, () => place(buildEars(H).map((g) => ({ ...g, anim: 'earbob' })), H));
       return render(groups, pose, style, t, (g) => (earPix ? earPix[g.side < 0 ? 0 : 1] : [0, 0]));
     },
     /** Draw a head prop. Returns the canvas to draw on top of the mask, or null for none. */
     prop(id, H, pose, style, t, pix = null) {
       if (!id || id === 'none') return null;
-      const groups = groupsFor(`prop:${id}|${keyOf(H)}`, () => buildProp(id, H));
+      const groups = groupsFor(`prop:${id}|${keyOf(H)}`, () => {
+        const parts = place(buildProp(id, H), H);
+        // The head dome first (depth only), then the prop: anything behind your head stays hidden.
+        return parts.length ? [{ ...occluder(H)[0], hidden: true }, ...parts] : parts;
+      });
       if (!groups.length) return null;
       return render(groups, pose, style, t, () => pix ?? [0, 0]);
     },

@@ -37,6 +37,14 @@ let recorder = null;
 const currentAvatar = 'blob';
 let idleRunning = true;
 
+// ---------- phones: start lighter ----------
+// Real shadows upload the whole camera picture to the GPU every frame: noticeable on phones. Off by default
+// there (you can still turn it on).
+if (matchMedia('(pointer: coarse)').matches) {
+  const rs = document.getElementById('realShadows');
+  if (rs) rs.checked = false;
+}
+
 // ---------- what's worn on top (picked before starting) ----------
 
 let previewR3d = null;
@@ -179,8 +187,10 @@ function explainSpeed(f, info) {
     msg = 'WebGL is turned off in this browser, so the avatar is drawn the slow way. Turn on graphics acceleration in your browser settings, then reload.';
   } else if (info.cameraFps && info.cameraFps < 22) {
     msg = `Your camera is only sending ${info.cameraFps} frames a second. That's usually low light: webcams slow down to take longer exposures. Add light in front of you (a lamp or a window), or check your camera app's settings for a low-light or frame-rate option.`;
+  } else if (info.extrasMs > 12 && (realShadowStrength() > 0 || $('realMouth').checked)) {
+    msg = `The camera-picture extras take ${info.extrasMs} ms per frame here (the face model takes ${info.detectMs} ms). Turn off Real shadows${$('realMouth').checked ? ' (and Real mouth if needed)' : ''} for more speed.`;
   } else if (info.detectMs > 30) {
-    msg = `The face model takes ${info.detectMs} ms per frame on this machine. Close other heavy tabs or apps, and plug in if you're on battery (power saving slows the browser).`;
+    msg = `The face model takes ${info.detectMs} ms per frame on this device. That's the main limit here: close other heavy tabs or apps, and plug in if you're on battery (power saving slows the browser).`;
   } else if (info.drawMs > 25) {
     msg = `Drawing the avatar takes ${info.drawMs} ms per frame here. Try turning off Real shadows, and plug in if you're on battery.`;
   } else {
@@ -227,7 +237,7 @@ async function start() {
           : info.calibrating
             ? 'hold still, mouth closed…'
             : f.present
-              ? `camera ${info.cameraFps || info.cameraFpsSetting || '?'} fps · tracking ${info.trackFps} fps · model ${info.detectMs} ms on ${info.delegate}`
+              ? `camera ${info.cameraFps || info.cameraFpsSetting || '?'} fps · tracking ${info.trackFps} fps · model ${info.detectMs} ms on ${info.delegate}${info.extrasMs > 2 ? ` + extras ${info.extrasMs} ms` : ''}`
               : 'no face found';
         explainSpeed(f, info);
       },

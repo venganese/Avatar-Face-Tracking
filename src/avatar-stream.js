@@ -170,7 +170,7 @@ export async function createAvatarStream(options = {}) {
   let timer = 0;
   let lastVfc = -Infinity;
   const counters = { renders: 0, detections: 0, since: performance.now(), renderFps: 0, trackFps: 0 };
-  const timing = { detectMs: 0, drawMs: 0, latencyMs: 0, capturedAt: null, fromCamera: false };
+  const timing = { detectMs: 0, extrasMs: 0, drawMs: 0, latencyMs: 0, capturedAt: null, fromCamera: false };
   // How many frames the camera itself delivers (independent of how many we manage to track).
   const cam = { presented: null, since: performance.now(), fps: 0 };
 
@@ -180,6 +180,9 @@ export async function createAvatarStream(options = {}) {
     const t0 = performance.now();
     try {
       lastResult = tracker.detect(video, now);
+      const tModel = performance.now() - t0;
+      timing.detectMs = timing.detectMs ? timing.detectMs * 0.9 + tModel * 0.1 : tModel;
+      const tExtras = performance.now();
       rig.update(lastResult, now, video.videoWidth, video.videoHeight);
       onResult?.(lastResult, now, video.videoWidth, video.videoHeight);
       const lm = lastResult?.faceLandmarks?.[0];
@@ -192,13 +195,13 @@ export async function createAvatarStream(options = {}) {
         }
         mesh.updateCamera(video, extendWithSkirt(px, 2, topo));
       }
+      const ex = performance.now() - tExtras;
+      timing.extrasMs = timing.extrasMs ? timing.extrasMs * 0.9 + ex * 0.1 : ex;
       counters.detections++;
       fresh = true;
     } catch (err) {
       console.error('[avatar] tracking error', err);
     }
-    const ms = performance.now() - t0;
-    timing.detectMs = timing.detectMs ? timing.detectMs * 0.9 + ms * 0.1 : ms;
     // When the browser tells us when the camera captured the frame, we can measure the whole delay.
     timing.fromCamera = typeof captureTime === 'number' && captureTime > 0;
     timing.capturedAt = timing.fromCamera ? captureTime : t0;
@@ -273,6 +276,7 @@ export async function createAvatarStream(options = {}) {
       renderer: mesh.kind,
       delegate: tracker.delegate ?? 'custom',
       detectMs: Math.round(timing.detectMs),
+      extrasMs: Math.round(timing.extrasMs), // real mouth + real shadows + rig, per tracked frame
       drawMs: Math.round(timing.drawMs),
       /** Frames per second the camera actually delivers (0 if the browser can't tell). */
       cameraFps: cam.fps,
