@@ -37,6 +37,41 @@ let recorder = null;
 const currentAvatar = 'blob';
 let idleRunning = true;
 
+// ---------- developer: record your tracking dots for testing (open the page with ?dev) ----------
+// Saves the raw 478 dots (x, y, z numbers only, no camera picture) for 8 seconds as face-dots.json.
+// Keep it private: it's the shape of your face. (.gitignore keeps face-dots*.json out of the repo.)
+
+const devMode = new URLSearchParams(location.search).has('dev');
+let dotRecording = null;
+function recordResult(result, now, vw, vh) {
+  if (!dotRecording) return;
+  const lm = result?.faceLandmarks?.[0];
+  dotRecording.frames.push({ t: Math.round(now - dotRecording.start), lm: lm ? lm.flatMap((p) => [+p.x.toFixed(5), +p.y.toFixed(5), +p.z.toFixed(5)]) : null });
+  dotRecording.width = vw;
+  dotRecording.height = vh;
+  if (now - dotRecording.start > 8000) {
+    const blob = new Blob([JSON.stringify(dotRecording)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'face-dots.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    dotRecording = null;
+    const btn = document.getElementById('recordDots');
+    if (btn) btn.textContent = 'Saved face-dots.json';
+  }
+}
+{
+  const btn = document.getElementById('recordDots');
+  if (btn && devMode) {
+    btn.hidden = false;
+    btn.onclick = () => {
+      dotRecording = { version: 1, start: performance.now(), frames: [] };
+      btn.textContent = 'Recording… straight, turn left, turn right, brows up, mouth open';
+    };
+  }
+}
+
 // ---------- hairstyle (chosen before starting) ----------
 
 let previewHair = null;
@@ -169,6 +204,7 @@ async function start() {
   $('startCam').disabled = true;
   try {
     session = await createAvatarStream({
+      onResult: recordResult,
       canvas: avatarCanvas,
       video: $('camVideo'),
       avatar: currentAvatar,

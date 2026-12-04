@@ -48,6 +48,7 @@ import { hairHeadroom, createHairRenderer } from './hair3d.js';
  * @param {object} [options.tracker]             advanced: your own dot source
  *        ({ connections, detect(video, now) → { faceLandmarks: [[{x,y,z}…]] }, close() })
  * @param {(msg:string)=>void} [options.onStatus]
+ * @param {(result:object, now:number, videoWidth:number, videoHeight:number)=>void} [options.onResult]  every tracking result (raw dots)
  * @param {(frame:object|null, result:object|null, info:object)=>void} [options.onFrame]
  */
 export async function createAvatarStream(options = {}) {
@@ -74,6 +75,7 @@ export async function createAvatarStream(options = {}) {
     renderer = 'auto',
     onStatus = () => {},
     onFrame,
+    onResult,
   } = options;
 
   if (!window.isSecureContext) {
@@ -181,6 +183,7 @@ export async function createAvatarStream(options = {}) {
     try {
       lastResult = tracker.detect(video, now);
       rig.update(lastResult, now, video.videoWidth, video.videoHeight);
+      onResult?.(lastResult, now, video.videoWidth, video.videoHeight);
       const lm = lastResult?.faceLandmarks?.[0];
       if (lm && showRealMouth) mouthFx.grab(video, lm, topo, performance.now());
       if (lm && realStrength > 0) {

@@ -946,17 +946,20 @@ function drawHairOverlap(ctx, img, line, mask, upPx, ied, style, w, h) {
 export function drawWaiting(ctx, w, h, skinId, message, t = 0, hair = null) {
   const skin = SKINS[skinId] ?? blob;
   skin.background(ctx, w, h, t);
-  const r = Math.min(w, h) * 0.2;
+  let r = Math.min(w, h) * 0.2;
   // Hair preview: a blank mask on a slow turntable wearing the chosen style, so you can pick before going live.
   if (hair?.renderer && hair.id && hair.id !== 'none') {
+    // Preview face: an oval from y = -1.15 to 1.75 eye-distances (eyes at 0), with the skull + hair above it.
     const head = previewHead();
-    const scale = r / head.r[1];
+    const scale = (h * 0.62) / (1.75 - head.c[1] + head.r[1] + 0.6);
     const yaw = Math.sin(t * 0.9) * 0.55;
     const cx = w / 2;
-    const cy = h * 0.42;
-    const img = hair.renderer.draw(hair.id, head, previewPose(cx, cy, scale, yaw), skin.style);
+    const eyeY = h * 0.08 + (head.r[1] - head.c[1] + 0.6) * scale;
+    const cy = eyeY + 0.3 * scale; // face-oval centre
+    r = 1.45 * scale;
+    const img = hair.renderer.draw(hair.id, head, previewPose(cx, eyeY, scale, yaw), skin.style);
     if (img) ctx.drawImage(img, 0, 0, w, h);
-    const rx = scale * Math.hypot(head.r[0] * Math.cos(yaw), head.r[2] * 0.55 * Math.sin(yaw));
+    const rx = scale * 1.15 * Math.cos(yaw) + scale * 0.25 * Math.abs(Math.sin(yaw));
     const maskEllipse = (c) => {
       c.beginPath();
       c.ellipse(cx, cy, rx, r, 0, 0, TAU);

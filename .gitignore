@@ -4,3 +4,4 @@ vendor/
 *.webm
 *.mp4
 Claude outputs/
+face-dots*.json

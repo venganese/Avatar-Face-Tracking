@@ -8,19 +8,19 @@
 //
 // One WebGL draw per pass, geometry built once per style: cheap. Invented: the face model has no hair dots.
 
-// `headroom`: how far a style rises above the border, in eye-distances (the framing makes room for it).
+// `headroom`: how far a style rises above the border (skull + hair), in eye-distances (the framing makes room).
 export const HAIRSTYLES = [
   { id: 'none', label: 'None', headroom: 0 },
-  { id: 'spiky', label: 'Spiky', headroom: 1.0 },
-  { id: 'quiff', label: 'Quiff', headroom: 1.0 },
-  { id: 'curls', label: 'Curls', headroom: 0.7 },
-  { id: 'afro', label: 'Afro', headroom: 1.25 },
-  { id: 'topknot', label: 'Top knot', headroom: 1.1 },
-  { id: 'spacebuns', label: 'Space buns', headroom: 0.9 },
-  { id: 'mohawk', label: 'Mohawk', headroom: 1.3 },
-  { id: 'long', label: 'Long', headroom: 0.35 },
-  { id: 'bob', label: 'Bob', headroom: 0.35 },
-  { id: 'braids', label: 'Braids', headroom: 0.35 },
+  { id: 'spiky', label: 'Spiky', headroom: 1.7 },
+  { id: 'quiff', label: 'Quiff', headroom: 1.7 },
+  { id: 'curls', label: 'Curls', headroom: 1.4 },
+  { id: 'afro', label: 'Afro', headroom: 1.95 },
+  { id: 'topknot', label: 'Top knot', headroom: 1.8 },
+  { id: 'spacebuns', label: 'Space buns', headroom: 1.6 },
+  { id: 'mohawk', label: 'Mohawk', headroom: 2.0 },
+  { id: 'long', label: 'Long', headroom: 1.05 },
+  { id: 'bob', label: 'Bob', headroom: 1.05 },
+  { id: 'braids', label: 'Braids', headroom: 1.05 },
 ];
 
 export const hairHeadroom = (id) => HAIRSTYLES.find((h) => h.id === id)?.headroom ?? 0;
@@ -61,39 +61,56 @@ const BACK = [0, 0, 1];
  * @param {number} pad         margin, in eye distances
  */
 export function headFromFace(ref, oval, pad, brows = null) {
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, zSum = 0;
+  // Neutral-face space: eyes centred at the origin, y down, eye distance = 1, z away from the camera.
+  let minX = Infinity, maxX = -Infinity, maxY = -Infinity, topId = oval[0];
   for (const id of oval) {
     const x = ref[id * 3];
     const y = ref[id * 3 + 1];
     minX = Math.min(minX, x);
     maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
     maxY = Math.max(maxY, y);
-    zSum += ref[id * 3 + 2];
+    if (y < ref[topId * 3 + 1]) topId = id;
   }
-  const rx = (maxX - minX) / 2 + pad + 0.02;
-  const ry = rx * 1.1;
-  const top = minY - pad - 0.02;
-  const rz = rx * 1.15;
+  void brows;
+  const maskTop = ref[topId * 3 + 1] - pad; // the top of the black border line
+  // A real head: the top of the skull is ~1.9 eye-distances above the eyes, well above where the face
+  // outline stops (that's around the hairline). Width = the mask at its widest; length ≈ 3.1 eye-distances.
+  const top = Math.min(maskTop - 0.45, -1.85 - pad);
+  const cy = -0.1;
+  const rx = (maxX - minX) / 2 + pad;
+  const rz = 1.55;
   return {
-    c: [(minX + maxX) / 2, top + ry, zSum / oval.length + rz * 0.35],
-    r: [rx, ry, rz],
+    c: [(minX + maxX) / 2, cy, ref[topId * 3 + 2] + rz * 0.95],
+    r: [rx, cy - top, rz],
     chinY: maxY + pad,
-    // Nothing grows below this on the front and sides: a third of the way from the top line down to the brows.
-    hairY: (() => {
-      let brow = -0.45;
-      if (brows) {
-        brow = Infinity;
-        for (const side of brows) for (const id of side) brow = Math.min(brow, ref[id * 3 + 1]);
-      }
-      return top + (brow - top) * 0.33;
-    })(),
+    maskTop,
+    // Nothing grows below this on the front and sides (the temples, a little under the border's top).
+    hairY: maskTop + 0.3,
   };
 }
 
-/** A generic head (for the preview before the camera starts). */
+/** A generic head for the preview before the camera starts (face: an oval from y = -1.15 to 1.75). */
 export function previewHead() {
-  return { c: [0, 0, 0], r: [1.45, 1.6, 1.67], chinY: 1.9, hairY: -1.0 };
+  return { c: [0, -0.1, 1.47], r: [1.2, 1.8, 1.55], chinY: 1.75, maskTop: -1.15, hairY: -0.85 };
+}
+
+/**
+ * The upper skull: the part of the head above and behind the face that the face outline doesn't cover.
+ * Same skin as the mask. Below eye level (front and sides) it tucks in so it never shows under the mask;
+ * at the back it comes down a little further for turned views.
+ */
+function cranium(m, head) {
+  const S = scalpFns(head);
+  m.grid((u, v) => {
+    const th = u * 2 * Math.PI;
+    const ph = v * Math.PI;
+    const d = [Math.sin(ph) * Math.cos(th), -Math.cos(ph), Math.sin(ph) * Math.sin(th)];
+    const y = head.c[1] + head.r[1] * d[1];
+    const back = smooth(0.2, 0.9, d[2]);
+    const lowest = head.c[1] + 0.05 + back * 0.6;
+    const k = 0.8 + 0.2 * smooth(lowest + 0.25, lowest, y);
+    return { p: S.at(d, k), n: S.normal(d), c: SKIN };
+  }, 36, 24);
 }
 
 function scalpFns(head) {
@@ -242,7 +259,8 @@ function cap(m, head, thick, color = HAIR, napeEl = -50) {
     const y = head.c[1] + head.r[1] * d[1];
     const napeY = head.c[1] - head.r[1] * Math.sin(napeEl * DEG);
     const lineY = head.hairY + (napeY - head.hairY) * back;
-    const k = 0.86 + (0.14 + thick) * smooth(lineY + 0.18, lineY - 0.04, y);
+    // Below the hairline the cap tucks inside the skull (which itself tucks to 0.8), so it never shows.
+    const k = 0.72 + (0.28 + thick) * smooth(lineY + 0.18, lineY - 0.04, y);
     return { p: S.at(d, k), n: S.normal(d), c: color };
   }, 32, 20);
 }
@@ -539,9 +557,8 @@ export function createHairRenderer(width, height) {
     if (k === key) return;
     key = k;
     const m = new Mesh();
-    // The back of the head. Slightly inside the border from the front (so it's hidden behind the mask there),
-    // it's what you see behind your face when you turn to the side, with the hair sitting on it.
-    blob(m, head.c, mul(head.r, 0.96), SKIN, undefined, 32, 22);
+    // The upper skull first (the head continues above the forehead), then the hair on it.
+    cranium(m, head);
     STYLES[styleId]?.(m, head);
     const upload = (buf, data) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
