@@ -78,12 +78,13 @@ export function headFromFace(ref, oval, pad) {
     c: [(minX + maxX) / 2, top + ry, zSum / oval.length + rz * 0.35],
     r: [rx, ry, rz],
     chinY: maxY + pad,
+    hairY: -0.5, // nothing grows below this on the front and sides (≈ brow height; the eyes are at y = 0)
   };
 }
 
 /** A generic head (for the preview before the camera starts). */
 export function previewHead() {
-  return { c: [0, 0, 0], r: [1.45, 1.6, 1.67], chinY: 1.9 };
+  return { c: [0, 0, 0], r: [1.45, 1.6, 1.67], chinY: 1.9, hairY: -0.55 };
 }
 
 function scalpFns(head) {
@@ -225,10 +226,12 @@ function cap(m, head, thick, color = HAIR, napeEl = -50) {
     const th = u * 2 * Math.PI;
     const ph = v * Math.PI;
     const d = [Math.sin(ph) * Math.cos(th), -Math.cos(ph), Math.sin(ph) * Math.sin(th)]; // v=0 top
-    const el = Math.asin(-d[1]) / DEG;
-    const back = smooth(-0.1, 0.8, d[2]);
-    const hairlineEl = 12 + (napeEl - 12) * back;
-    const k = 0.86 + (0.14 + thick) * smooth(hairlineEl - 14, hairlineEl + 2, el);
+    // Hairline by height: above brow level on the front and sides, sloping down to the nape at the back.
+    const back = smooth(0.2, 0.9, d[2]);
+    const y = head.c[1] + head.r[1] * d[1];
+    const napeY = head.c[1] - head.r[1] * Math.sin(napeEl * DEG);
+    const lineY = head.hairY + (napeY - head.hairY) * back;
+    const k = 0.86 + (0.14 + thick) * smooth(lineY + 0.18, lineY - 0.04, y);
     return { p: S.at(d, k), n: S.normal(d), c: color };
   }, 32, 20);
 }
@@ -244,6 +247,12 @@ function ring(m, center, axis, radius, thickness) {
   tube(m, path, path.map(() => thickness), () => GOLD, 6, true);
 }
 
+/** True if a scalp point may grow hair: above the hairline at the front and sides (the back can go lower). */
+function above(head, p, az = 0) {
+  const back = smooth(0.1, -0.7, Math.cos(az * DEG)); // 0 at the front/sides, 1 at the back
+  return p[1] < head.hairY + back * 1.2;
+}
+
 // ---------- the styles ----------
 
 const STYLES = {
@@ -251,11 +260,12 @@ const STYLES = {
     const S = scalpFns(head);
     cap(m, head, 0.1);
     let i = 0;
-    for (let el = 18; el <= 88; el += 14) {
+    for (let el = 10; el <= 88; el += 13) {
       const n = Math.max(1, Math.round(12 * Math.cos(el * DEG)));
       for (let k = 0; k < n; k++, i++) {
         const az = -165 + (330 * (k + 0.5 * (el % 28 ? 1 : 0))) / n + (rnd(i) - 0.5) * 12;
         const d = S.dir(az, el + (rnd(i + 50) - 0.5) * 6);
+        if (!above(head, S.at(d), az)) continue;
         const base = S.at(d, 0.97);
         const nn = S.normal(d);
         const dirn = norm(add(add(nn, mul(UP, 0.55)), mul(BACK, 0.45)));
@@ -273,12 +283,12 @@ const STYLES = {
     cap(m, head, 0.07);
     for (let k = 0; k < 9; k++) {
       const az = -48 + k * 12;
-      const d = S.dir(az, 38);
+      const d = S.dir(az, 64);
       const p0 = S.at(d, 0.96);
       const nn = S.normal(d);
       const h = 1 - Math.abs(az) / 70;
-      const p1 = add(add(p0, mul(nn, 0.35)), mul(UP, 0.45 * h));
-      const p2 = add(add(p1, mul(UP, 0.6 * h)), mul(BACK, 0.2));
+      const p1 = add(add(p0, mul(nn, 0.3)), mul(UP, 0.32 * h));
+      const p2 = add(add(p1, mul(UP, 0.4 * h)), mul(BACK, 0.3));
       const p3 = add(add(p2, mul(BACK, 0.55)), mul(UP, 0.05));
       const p4 = add(add(p3, mul(BACK, 0.5)), mul(DOWN, 0.25));
       tube(m, curve([p0, p1, p2, p3, p4], 4), lerpRadii(curve([p0, p1, p2, p3, p4], 4), [0.28, 0.32, 0.3, 0.22, 0.02]), () => HAIR, 8);
@@ -295,6 +305,7 @@ const STYLES = {
         const az = (360 * (k + (el % 26 ? 0.5 : 0))) / n + (rnd(i) - 0.5) * 10;
         if (Math.abs(((az + 180) % 360) - 180) < 50 && el < 30) continue; // under the mask anyway
         const d = S.dir(az, el);
+        if (!above(head, S.at(d), az)) continue;
         const r = 0.22 + 0.08 * rnd(i + 3);
         blob(m, add(S.at(d, 1.0), mul(S.normal(d), 0.08)), [r, r, r], HAIR, undefined, 10, 7);
       }
@@ -303,7 +314,10 @@ const STYLES = {
 
   afro(m, head) {
     const S = scalpFns(head);
-    const big = { c: add(head.c, [0, -head.r[1] * 0.28, head.r[2] * 0.1]), r: [head.r[0] * 1.42, head.r[1] * 1.32, head.r[2] * 1.3], chinY: head.chinY };
+    // Core: from well above the head down to just above brow level.
+    const topY = head.c[1] - head.r[1] - 0.8;
+    const botY = head.hairY + 0.25;
+    const big = { c: [head.c[0], (topY + botY) / 2, head.c[2] + head.r[2] * 0.1], r: [head.r[0] * 1.38, (botY - topY) / 2, head.r[2] * 1.3], chinY: head.chinY, hairY: head.hairY };
     const B = scalpFns(big);
     blob(m, big.c, big.r, HAIR, undefined, 28, 18);
     // A fluffy edge: puffs around its outline.
@@ -313,6 +327,7 @@ const STYLES = {
       for (let k = 0; k < n; k++, i++) {
         const az = (360 * (k + (el % 30 ? 0.5 : 0))) / n;
         const d = B.dir(az, el);
+        if (B.at(d)[1] > head.hairY + 0.1 && Math.cos(az * DEG) > -0.3) continue;
         const r = 0.3 + 0.1 * rnd(i);
         blob(m, B.at(d, 0.97), [r, r, r], HAIR, undefined, 9, 6);
       }
@@ -334,7 +349,7 @@ const STYLES = {
     const S = scalpFns(head);
     cap(m, head, 0.06);
     for (const az of [-58, 58]) {
-      const d = S.dir(az, 52);
+      const d = S.dir(az, 64);
       const nn = S.normal(d);
       const base = S.at(d, 1.0);
       blob(m, add(base, mul(nn, 0.34)), [0.37, 0.37, 0.37], HAIR, undefined, 14, 10);
@@ -348,7 +363,7 @@ const STYLES = {
     const fins = 9;
     for (let k = 0; k < fins; k++) {
       const s = k / (fins - 1);
-      const phi = (28 + s * 125) * DEG; // from the front hairline, over the top, to the back
+      const phi = (45 + s * 110) * DEG; // from the front hairline, over the top, to the back
       const d = [0, -Math.sin(phi), -Math.cos(phi)];
       const base = S.at(d, 0.97);
       const nn = S.normal(d);
@@ -372,14 +387,14 @@ const STYLES = {
     const S = scalpFns(head);
     cap(m, head, 0.06, HAIR, -30);
     for (const side of [-1, 1]) {
-      const d = S.dir(side * 100, 2);
+      const d = S.dir(side * 125, 48);
       const out = norm([d[0], 0, d[2]]);
       const start = add(S.at(d, 0.98), mul(out, 0.08));
       const beads = 8;
       const step = (head.chinY - start[1] + 0.35) / beads;
       let last = start;
       for (let i = 0; i < beads; i++) {
-        const c = add(add(start, mul(DOWN, step * (i + 0.5))), mul(out, 0.12 + 0.03 * i));
+        const c = add(add(add(start, mul(DOWN, step * (i + 0.5))), mul(out, 0.06 + 0.015 * i)), mul(BACK, 0.1));
         const tilt = (i % 2 ? 1 : -1) * 0.5;
         const ax = norm(add(mul(out, Math.cos(tilt)), mul(DOWN, Math.sin(tilt))));
         const az2 = norm(cross(ax, DOWN));
@@ -401,16 +416,17 @@ function lockStyle(m, head, { end, step, thick, curl }) {
   cap(m, head, 0.07, HAIR, -20);
   let i = 0;
   for (let az = 52; az <= 308; az += step, i++) {
-    for (const el of [28, 48]) {
-      const d = S.dir(az + (el === 48 ? step / 2 : 0), el);
+    for (const el of [52, 70]) {
+      const d = S.dir(az + (el === 70 ? step / 2 : 0), el);
       const out = norm([d[0], 0, d[2]]);
       const p0 = S.at(d, 0.96);
       // end: 1 = just past the chin, 0 = head centre (eye level).
       const endY = head.c[1] + (head.chinY + 0.3 - head.c[1]) * end;
       const L = Math.max(0.3, endY - p0[1] - 0.15);
       const wob = (rnd(i + el) - 0.5) * 0.08;
-      const p1 = add(add(p0, mul(out, 0.28)), mul(DOWN, 0.15));
-      const p2 = add(add(p1, mul(out, 0.08 + wob)), mul(DOWN, L * 0.45));
+      // Tucked behind the head: from the front only a slim edge shows down the sides.
+      const p1 = add(add(add(p0, mul(out, 0.14)), mul(BACK, 0.25)), mul(DOWN, 0.15));
+      const p2 = add(add(add(p1, mul(out, 0.02 + wob)), mul(BACK, 0.1)), mul(DOWN, L * 0.45));
       const p3 = add(add(p2, mul(out, -0.02)), mul(DOWN, L * 0.4));
       const p4 = add(add(p3, mul(out, -curl)), mul(DOWN, L * 0.15));
       const path = curve([p0, p1, p2, p3, p4], 3);
