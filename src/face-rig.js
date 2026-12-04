@@ -343,6 +343,8 @@ export class FaceRig {
 
     return {
       present: this.present,
+      /** Maps a (mirrored) video pixel into the avatar picture, same as the face: used for hands. */
+      video: { ox: pose.x, oy: pose.y, k: iedOut / pose.ied, cx, cy },
       pts,
       n: this.n,
       ied: iedOut,

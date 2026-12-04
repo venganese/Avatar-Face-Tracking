@@ -7,6 +7,7 @@
 
 import { drawMouth } from './lipsync.js';
 import { extendWithSkirt } from './topology.js';
+import { drawHands } from './hands.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -855,7 +856,7 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, hands = [] } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
     drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t);
@@ -887,6 +888,8 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   ctx.stroke();
   ctx.restore();
   if (wireframe) drawWireframe(ctx, f, topo);
+  // Hands go in front of the face.
+  if (hands.length) drawHands(ctx, hands, f.video, pattern ? skin.style : { ...skin.style, pattern: null }, { wireframe });
   if (!f.present) {
     const o = outline(f, topo);
     const [x, y] = o.to(o.ext.right + pad, o.ext.top + pad);

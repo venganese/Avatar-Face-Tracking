@@ -10,6 +10,7 @@
 import { createFaceTracker } from './tracker.js';
 import { buildTopology, addSkirt, extendWithSkirt } from './topology.js';
 import { FaceRig } from './face-rig.js';
+import { HandRig } from './hands.js';
 import { createMeshRenderer } from './mesh-renderer.js';
 import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
 
@@ -22,6 +23,7 @@ import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
  * @param {number} [options.smoothness=0.35]  0 = least delay (a little jitter) … 1 = smoothest
  * @param {boolean} [options.pattern=true]     painted dark-red pattern on the face
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
+ * @param {boolean} [options.hands=true]       track your hands (21 dots each) and draw cartoon hands
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
  *        (measured with your own face: the distance between your eye centres is ~2.5 inches on most adults)
@@ -52,6 +54,7 @@ export async function createAvatarStream(options = {}) {
     expressiveness = 2.5,
     pattern = true,
     ears = true,
+    hands = true,
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -113,7 +116,7 @@ export async function createAvatarStream(options = {}) {
       }
     }
 
-    tracker = options.tracker ?? (await createFaceTracker({ onStatus }));
+    tracker = options.tracker ?? (await createFaceTracker({ onStatus, hands }));
   } catch (err) {
     cleanup();
     throw err;
@@ -134,6 +137,9 @@ export async function createAvatarStream(options = {}) {
   let paddingInches = padding;
   let showPattern = pattern;
   let showEars = ears;
+  let showHands = hands;
+  const handRig = new HandRig();
+  let handTick = 0;
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
   const applyLighting = () => {
@@ -158,6 +164,10 @@ export async function createAvatarStream(options = {}) {
     try {
       lastResult = tracker.detect(video, now);
       rig.update(lastResult, now, video.videoWidth, video.videoHeight);
+      // Hands every other camera frame (smoothing fills the gaps), to leave room for the face.
+      if (showHands && tracker.detectHands && handTick++ % 2 === 0) {
+        handRig.update(tracker.detectHands(video, now + 0.5), now, video.videoWidth, video.videoHeight, rig.mirror);
+      }
       const lm = lastResult?.faceLandmarks?.[0];
       if (lm && realStrength > 0) {
         const px = new Float32Array(topo.pointCount * 2);
@@ -223,7 +233,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, hands: showHands ? handRig.visible() : [] });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
@@ -296,6 +306,14 @@ export async function createAvatarStream(options = {}) {
     /** Margin around your face outline, in inches (0 = border right on your face outline). */
     setPadding(inches) {
       paddingInches = Math.max(0, inches);
+    },
+    setHands(on) {
+      showHands = on;
+      if (!on) handRig.reset();
+    },
+    /** False if the hand model couldn't load (hands then stay off). */
+    get supportsHands() {
+      return Boolean(tracker.detectHands && (tracker.hasHands ?? true));
     },
     setEars(on) {
       showEars = on;

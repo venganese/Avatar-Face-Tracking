@@ -3,3 +3,4 @@ vendor/
 .DS_Store
 *.webm
 *.mp4
+Claude outputs/

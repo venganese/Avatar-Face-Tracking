@@ -72,6 +72,10 @@ What's on the page:
    - **Mouth:** the opening *is* your inner-lip outline. Inside it, a tongue and two rows of teeth hug your upper and
      lower lip, so teeth show exactly when your lips part. That's the lip sync: no sounds or mouth-shape guessing.
    - **Eyes:** your eyelid outline, enlarged for a cartoon look. When your lids meet, the eye closes.
+   - **Hands:** really tracked. MediaPipe's hand model finds 21 dots per hand (wrist, knuckles, every finger joint
+     and tip), up to two hands, run every other camera frame and smoothed. Each cartoon finger follows its joints and
+     the palm is the shape between the knuckles and the wrist, placed with the same mirror, scale and position as
+     your face, and drawn in front of it. **Hands** toggle. If the hand model can't load, the face keeps working.
    - **Ears:** invented (the face model has no ear dots), placed from the dots it does give: on the sides of the
      head from about brow height to the bottom of the nose. Slim with a soft point, a brownish-red swoosh inside,
      a gold stud and a gold hoop that always hangs straight down. They tilt with you; turning shows more of one ear
@@ -138,7 +142,7 @@ avatar.recenter();         // re-capture your neutral face
 avatar.stop();
 ```
 
-Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
+Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `hands` (default true), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
 passed straight through, never analysed; default `true`), `renderer` (`'auto'` | `'webgl'` | `'2d'`),
 `cameraStream` / `micStream` (bring your own), `video` / `canvas` (show them in your UI), `onStatus`,
 `onFrame(frame, result, info)`, and `tracker` (advanced: plug in your own dot source).
@@ -157,7 +161,7 @@ a `paint()` for details that should stretch with the face, and a `head()` for th
 | Real shadows (if on) | Part of the avatar video: a blurred, colourless trace of your face's shading. |
 | The avatar video | Wherever your app sends it (the call). |
 | Mic audio | Only as your voice on the call or in a recording. It's never analysed. |
-| Face model + library (≈ 4 MB) | Downloaded once from jsDelivr and Google's model storage. |
+| Face + hand models + library (≈ 12 MB) | Downloaded once from jsDelivr and Google's model storage. |
 
 To avoid even that download, keep local copies:
 
@@ -215,6 +219,7 @@ src/topology.js        connection lists → mesh triangles and lip / eye / brow 
 src/face-rig.js        follows every dot: pose vs. face shape, smoothing, neutral face, framing
 src/mesh-renderer.js   lights the mesh, stretches the skin over it, adds real shadows (WebGL; canvas-2D fallback)
 src/lipsync.js         the mouth, drawn from the lip dots (opening, teeth, tongue)
+src/hands.js           hand tracking smoothing + cartoon hands from the 21 hand dots
 src/avatars.js         the avatar: skin, head + padding, eyes, brows
 src/smoothing.js       One Euro filter
 src/call-demo.js       loopback WebRTC call used by "Start test call"
