@@ -14,6 +14,7 @@ import { createMeshRenderer } from './mesh-renderer.js';
 import { drawAvatarFrame, paintSkin, SKINS } from './avatars.js';
 import { Smoke } from './smoke.js';
 import { RealMouth } from './real-mouth.js';
+import { hairHeadroom, createHairRenderer } from './hair3d.js';
 
 /**
  * @param {object} [options]
@@ -25,6 +26,7 @@ import { RealMouth } from './real-mouth.js';
  * @param {boolean} [options.pattern=true]     painted dark-red pattern on the face
  * @param {boolean} [options.ears=true]        cartoon ears (invented: the face model has no ear dots)
  * @param {boolean} [options.smoke=true]       smoke rising off the mask's border, drifting backward
+ * @param {string}  [options.hair='none']      3D hairstyle, chosen before starting (see HAIRSTYLES in hair3d.js): 'none' | 'spiky' | 'quiff' | 'curls' | 'afro' | 'topknot' | 'spacebuns' | 'mohawk' | 'long' | 'bob' | 'braids'
  * @param {boolean} [options.realMouth=true]   show your real mouth (teeth, tongue) through the avatar's mouth, cartoon-filtered
  * @param {number} [options.expressiveness=2.5]  1 = your real movements; higher amplifies expressions (brows most)
  * @param {number} [options.padding=0.25]     margin between your face outline and the avatar's border, in inches
@@ -58,6 +60,7 @@ export async function createAvatarStream(options = {}) {
     ears = true,
     smoke = true,
     realMouth = true,
+    hair = 'none',
     padding = 0.25,
     mirror = true,
     badge = true,
@@ -143,6 +146,13 @@ export async function createAvatarStream(options = {}) {
   let showSmoke = smoke;
   const smokeFx = new Smoke();
   let showRealMouth = realMouth;
+  let hairStyle = hair;
+  let hairRenderer = null;
+  try {
+    hairRenderer = createHairRenderer(width, height);
+  } catch (err) {
+    console.warn('[avatar] 3D hair unavailable', err);
+  }
   const mouthFx = new RealMouth();
   const EYE_DISTANCE_INCHES = 2.5;
   let appliedReal = -1;
@@ -218,7 +228,7 @@ export async function createAvatarStream(options = {}) {
     const drewNewFrame = fresh;
     fresh = false;
 
-    const f = rig.frame(width, height, paddingInches / EYE_DISTANCE_INCHES);
+    const f = rig.frame(width, height, paddingInches / EYE_DISTANCE_INCHES, hairHeadroom(hairStyle));
     if (f) f.meshPts = extendWithSkirt(f.pts, 3, topo);
     // (Re)paint the skin when the avatar changes or a new neutral face was captured.
     if (f?.reference && (painted.avatar !== avatarId || painted.version !== f.referenceVersion || painted.pattern !== showPattern)) {
@@ -234,7 +244,7 @@ export async function createAvatarStream(options = {}) {
       appliedReal = wantReal;
     }
     const d0 = performance.now();
-    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null });
+    drawAvatarFrame(ctx, width, height, f, now / 1000, avatarId, topo, mesh, { badge: showBadge, wireframe: showWire, padding: paddingInches / EYE_DISTANCE_INCHES, ears: showEars, pattern: showPattern, smoke: showSmoke ? smokeFx : null, mouth: showRealMouth ? mouthFx : null, hair: hairRenderer ? { id: hairStyle, renderer: hairRenderer } : null });
     const dms = performance.now() - d0;
     timing.drawMs = timing.drawMs ? timing.drawMs * 0.9 + dms * 0.1 : dms;
     if (drewNewFrame && timing.capturedAt !== null) {
@@ -315,6 +325,14 @@ export async function createAvatarStream(options = {}) {
     setRealMouth(on) {
       showRealMouth = on;
       if (!on) mouthFx.reset();
+    },
+    /** Change hairstyle (the demo page only lets you pick before starting). */
+    setHair(id) {
+      hairStyle = id;
+    },
+    /** False if WebGL is off (no 3D hair). */
+    get supportsHair() {
+      return Boolean(hairRenderer);
     },
     /** Smoke off the border on or off. */
     setSmoke(on) {

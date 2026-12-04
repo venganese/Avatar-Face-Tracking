@@ -6,6 +6,7 @@
 //   • eyes, brows and mouth are drawn straight from their own dots, on top.
 
 import { drawMouth } from './lipsync.js';
+import { headFromFace, previewHead, previewPose } from './hair3d.js';
 import { extendWithSkirt } from './topology.js';
 
 const TAU = Math.PI * 2;
@@ -827,10 +828,36 @@ export function drawBadge(ctx, w, h) {
 }
 
 /** Shown before the first face arrives. */
-export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
+export function drawWaiting(ctx, w, h, skinId, message, t = 0, hair = null) {
   const skin = SKINS[skinId] ?? blob;
   skin.background(ctx, w, h, t);
   const r = Math.min(w, h) * 0.2;
+  // Hair preview: a blank mask on a slow turntable wearing the chosen style, so you can pick before going live.
+  if (hair?.renderer && hair.id && hair.id !== 'none') {
+    const head = previewHead();
+    const scale = r / head.r[1];
+    const yaw = Math.sin(t * 0.9) * 0.55;
+    const cx = w / 2;
+    const cy = h * 0.42;
+    const img = hair.renderer.draw(hair.id, head, previewPose(cx, cy, scale, yaw), skin.style);
+    if (img) ctx.drawImage(img, 0, 0, w, h);
+    const rx = scale * Math.hypot(head.r[0] * Math.cos(yaw), head.r[2] * 0.55 * Math.sin(yaw));
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, r, 0, 0, TAU);
+    ctx.fillStyle = skin.style.skin;
+    ctx.fill();
+    ctx.lineWidth = scale * (skin.style.border ?? 0.075);
+    ctx.strokeStyle = skin.style.ink;
+    ctx.stroke();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = skin.style.onBackground ?? skin.style.ink;
+    ctx.font = `800 ${Math.round(h * 0.04)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(message, cx, h * 0.93);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.translate(w / 2, h * 0.45);
   ctx.setLineDash([r * 0.08, r * 0.08]);
@@ -855,10 +882,10 @@ export function drawWaiting(ctx, w, h, skinId, message, t = 0) {
  * @param {object|null} f   from FaceRig.frame()
  * @param {object} mesh     from createMeshRenderer(), already holding this skin's texture
  */
-export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null } = {}) {
+export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = true, wireframe = false, padding = 0, ears = true, pattern = true, smoke = null, mouth = null, hair = null } = {}) {
   const skin = SKINS[skinId] ?? blob;
   if (!f) {
-    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t);
+    drawWaiting(ctx, w, h, skinId, 'Looking for your face…', t, hair);
     if (badge) drawBadge(ctx, w, h);
     return;
   }
@@ -867,6 +894,11 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   const pad = padding * f.ied; // padding is in eye-distances
   // Smoke first: it rises off the border line and drifts behind the head.
   if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
+  // 3D hair, posed like your head, drawn behind everything else: it only shows outside the black border.
+  if (hair?.renderer && hair.id !== 'none' && f.head3d && f.reference) {
+    const img = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding), f.head3d, skin.style);
+    if (img) ctx.drawImage(img, 0, 0, w, h);
+  }
   if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
   const border = skin.head(ctx, f, topo, t, pad);
   ctx.restore();
