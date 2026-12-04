@@ -307,7 +307,11 @@ export class FaceRig {
     if (eyeA[0] > eyeB[0]) [eyeA, eyeB] = [eyeB, eyeA];
     const mx = (eyeA[0] + eyeB[0]) / 2;
     const my = (eyeA[1] + eyeB[1]) / 2;
-    const ied = Math.hypot(eyeB[0] - eyeA[0], eyeB[1] - eyeA[1]) || 1;
+    // Eye distance in 3D (MediaPipe's z is in the same units as x): it stays the same when you turn your head,
+    // where the on-screen distance would shrink toward zero in profile and blow the whole avatar up.
+    const ez = (ids) => ids.reduce((sum, i) => sum + lm[i].z * W, 0) / ids.length;
+    const [ezA, ezB] = this.topo.eyes.map(ez);
+    const ied = Math.hypot(eyeB[0] - eyeA[0], eyeB[1] - eyeA[1], ezB - ezA) || 1;
     const angle = Math.atan2(eyeB[1] - eyeA[1], eyeB[0] - eyeA[0]);
 
     const f = this.poseFilters;

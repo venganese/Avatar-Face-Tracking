@@ -30,6 +30,7 @@ const SHAVED = [0.36, 0.3, 0.44];
 const GOLD = [0.95, 0.74, 0.28];
 const GLOW = [1.0, 0.62, 0.25]; // sunset orange (mohawk tips)
 const DEG = Math.PI / 180;
+const SKIN = [0, 0, 0]; // marker: the skull, drawn in the mask's skin colour
 
 // ---------- small vector helpers ----------
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -59,7 +60,7 @@ const BACK = [0, 0, 1];
  * @param {number[]} oval      face-outline dot ids
  * @param {number} pad         margin, in eye distances
  */
-export function headFromFace(ref, oval, pad) {
+export function headFromFace(ref, oval, pad, brows = null) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, zSum = 0;
   for (const id of oval) {
     const x = ref[id * 3];
@@ -78,13 +79,21 @@ export function headFromFace(ref, oval, pad) {
     c: [(minX + maxX) / 2, top + ry, zSum / oval.length + rz * 0.35],
     r: [rx, ry, rz],
     chinY: maxY + pad,
-    hairY: -0.5, // nothing grows below this on the front and sides (≈ brow height; the eyes are at y = 0)
+    // Nothing grows below this on the front and sides: a third of the way from the top line down to the brows.
+    hairY: (() => {
+      let brow = -0.45;
+      if (brows) {
+        brow = Infinity;
+        for (const side of brows) for (const id of side) brow = Math.min(brow, ref[id * 3 + 1]);
+      }
+      return top + (brow - top) * 0.33;
+    })(),
   };
 }
 
 /** A generic head (for the preview before the camera starts). */
 export function previewHead() {
-  return { c: [0, 0, 0], r: [1.45, 1.6, 1.67], chinY: 1.9, hairY: -0.55 };
+  return { c: [0, 0, 0], r: [1.45, 1.6, 1.67], chinY: 1.9, hairY: -1.0 };
 }
 
 function scalpFns(head) {
@@ -111,7 +120,9 @@ class Mesh {
   vert(p, n, c) {
     this.pos.push(p[0], p[1], p[2]);
     this.nor.push(n[0], n[1], n[2]);
-    this.col.push(c[0], c[1], c[2]);
+    // SKIN marks the skull (coloured with the mask's skin colour in the shader); encoded as a negative red.
+    if (c === SKIN) this.col.push(-1, 0, 0);
+    else this.col.push(c[0], c[1], c[2]);
     return this.count - 1;
   }
   /** A triangle, flipped if needed so it faces the same way as its normals (outward). */
@@ -464,11 +475,17 @@ varying vec3 vC;
 uniform float uInk;
 uniform vec3 uInkColor;
 uniform vec3 uRim;
+uniform vec3 uSkin;
 void main() {
   if (uInk > 0.5) { gl_FragColor = vec4(uInkColor, 1.0); return; }
   vec3 n = normalize(vN);
   vec3 L = normalize(vec3(0.0, -1.0, -0.85));   // light from above, a little in front (same as the face)
   float d = dot(n, L);
+  if (vC.r < -0.5) {
+    // The skull: the mask's colour, softly lit, no sheen.
+    gl_FragColor = vec4(uSkin * (0.78 + 0.3 * clamp(d * 0.5 + 0.5, 0.0, 1.0)), 1.0);
+    return;
+  }
   vec3 c = vC;
   // Three toon bands.
   vec3 col = d > 0.5 ? c * 1.45 + 0.03 : d > -0.1 ? c : c * 0.55;
@@ -509,7 +526,7 @@ export function createHairRenderer(width, height) {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   const U = (name) => gl.getUniformLocation(prog, name);
-  const u = { A: U('uA'), N: U('uN'), T: U('uT'), size: U('uSize'), depth: U('uDepth'), outline: U('uOutline'), ink: U('uInk'), inkColor: U('uInkColor'), rim: U('uRim') };
+  const u = { A: U('uA'), N: U('uN'), T: U('uT'), size: U('uSize'), depth: U('uDepth'), outline: U('uOutline'), ink: U('uInk'), inkColor: U('uInkColor'), rim: U('uRim'), skin: U('uSkin') };
   const attrs = { pos: gl.getAttribLocation(prog, 'aPos'), nor: gl.getAttribLocation(prog, 'aNor'), col: gl.getAttribLocation(prog, 'aCol') };
   const uint = gl.getExtension('OES_element_index_uint');
   const bufs = { pos: gl.createBuffer(), nor: gl.createBuffer(), col: gl.createBuffer(), idx: gl.createBuffer() };
@@ -518,10 +535,13 @@ export function createHairRenderer(width, height) {
   let indexType = gl.UNSIGNED_SHORT;
 
   function build(styleId, head) {
-    const k = `${styleId}|${head.c.map((v) => v.toFixed(2))}|${head.r.map((v) => v.toFixed(2))}|${head.chinY.toFixed(2)}`;
+    const k = `${styleId}|${head.c.map((v) => v.toFixed(2))}|${head.r.map((v) => v.toFixed(2))}|${head.chinY.toFixed(2)}|${head.hairY.toFixed(2)}`;
     if (k === key) return;
     key = k;
     const m = new Mesh();
+    // The back of the head. Slightly inside the border from the front (so it's hidden behind the mask there),
+    // it's what you see behind your face when you turn to the side, with the hair sitting on it.
+    blob(m, head.c, mul(head.r, 0.96), SKIN, undefined, 32, 22);
     STYLES[styleId]?.(m, head);
     const upload = (buf, data) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -584,6 +604,7 @@ export function createHairRenderer(width, height) {
       gl.uniform1f(u.depth, pose.scale * 10);
       gl.uniform3fv(u.inkColor, hexRgb(style.ink ?? '#1d1b2e'));
       gl.uniform3fv(u.rim, hexRgb(style.glow ?? '#ffb347'));
+      gl.uniform3fv(u.skin, hexRgb(style.skin ?? '#e34234'));
       gl.enable(gl.CULL_FACE);
       // Outward-facing triangles (built counter-clockwise seen from outside) stay counter-clockwise on screen.
       gl.frontFace(gl.CCW);

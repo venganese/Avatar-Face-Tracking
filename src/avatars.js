@@ -1029,7 +1029,7 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   // of the mask, down to the hairline (hairOverlap of the forehead), so it looks attached.
   let hairImg = null;
   if (hair?.renderer && hair.id !== 'none' && f.head3d && f.reference) {
-    hairImg = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding), f.head3d, skin.style);
+    hairImg = hair.renderer.draw(hair.id, headFromFace(f.reference, topo.faceOval, padding, topo.brows), f.head3d, skin.style);
     if (hairImg) ctx.drawImage(hairImg, 0, 0, w, h);
   }
   if (ears) drawEars(ctx, f, topo, outline(f, topo), pad, pattern ? skin.style : { ...skin.style, pattern: null });
