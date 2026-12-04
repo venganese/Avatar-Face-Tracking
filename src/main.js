@@ -4,7 +4,28 @@ import { createAvatarStream } from './avatar-stream.js';
 import { drawWaiting, drawBadge } from './avatars.js';
 import { startLoopbackCall } from './call-demo.js';
 
-const $ = (id) => document.getElementById(id);
+// If the browser mixes a cached older index.html with newer code (GitHub Pages caches for ~10 min), a control
+// may be missing. Instead of crashing, stand in a hidden ticked checkbox and say the page needs a refresh.
+let staleWarned = false;
+const $ = (id) => {
+  const el = document.getElementById(id);
+  if (el) return el;
+  console.warn(`[avatar] #${id} is missing from the page: the page is probably an older cached copy.`);
+  if (!staleWarned) {
+    staleWarned = true;
+    queueMicrotask(() => {
+      const st = document.getElementById('status');
+      if (st) st.textContent = 'This page is partly out of date (cached). Refresh it (Ctrl+Shift+R, or close and reopen the tab on a phone).';
+    });
+  }
+  const stand = document.createElement('input');
+  stand.type = 'checkbox';
+  stand.checked = true;
+  stand.id = id;
+  stand.hidden = true;
+  document.body.append(stand);
+  return stand;
+};
 const avatarCanvas = $('avatarCanvas');
 const dotCanvas = $('dotCanvas');
 const dotCtx = dotCanvas.getContext('2d');
