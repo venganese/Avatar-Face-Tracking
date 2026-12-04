@@ -7,7 +7,7 @@
 
 import { drawMouth } from './lipsync.js';
 import { drawAccessory, makeTop } from './accessories.js';
-import { headAnchor, previewAnchor, previewPose } from './props3d.js';
+import { headAnchor, pinOffsets, previewAnchor, previewPose } from './props3d.js';
 import { extendWithSkirt } from './topology.js';
 
 const TAU = Math.PI * 2;
@@ -929,14 +929,13 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   skin.background(ctx, w, h, t);
   ctx.save();
   const pad = padding * f.ied; // padding is in eye-distances
-  // Smoke first: it rises off the border line and drifts behind the head.
-  if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
   // 3D models (ears, head prop) posed like your head; 2D versions if WebGL isn't available.
   const use3d = Boolean(r3d && f.head3d && f.reference);
   const anchor = use3d ? headAnchor(f.reference, topo, padding) : null;
+  const pins = use3d ? pinOffsets(anchor, f) : null; // keeps ears/props glued to their dots
   const styleNoPattern = pattern ? skin.style : { ...skin.style, pattern: null };
   if (ears) {
-    if (use3d) ctx.drawImage(r3d.ears(anchor, f.head3d, styleNoPattern, t), 0, 0, w, h);
+    if (use3d) ctx.drawImage(r3d.ears(anchor, f.head3d, styleNoPattern, t, pins.ears), 0, 0, w, h);
     else drawEars(ctx, f, topo, outline(f, topo), pad, styleNoPattern, t);
   }
   const border = skin.head(ctx, f, topo, t, pad);
@@ -961,9 +960,11 @@ export function drawAvatarFrame(ctx, w, h, f, t, skinId, topo, mesh, { badge = t
   ctx.strokeStyle = skin.style.ink;
   ctx.stroke();
   ctx.restore();
+  // The border line smokes: puffs born on the line, drifting outward (never over the face).
+  if (smoke) smoke.draw(ctx, paddedPoints(outline(f, topo), pad), f, t);
   // Something worn on top of the head (picked before going live), sitting on the border's top curve.
   if (accessory && accessory !== 'none' && use3d) {
-    const img = r3d.prop(accessory, anchor, f.head3d, skin.style, t);
+    const img = r3d.prop(accessory, anchor, f.head3d, skin.style, t, pins.prop);
     if (img) ctx.drawImage(img, 0, 0, w, h);
   } else if (accessory && accessory !== 'none') {
     const o = outline(f, topo);

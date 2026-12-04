@@ -1,4 +1,6 @@
-// Cartoon smoke: a few round puffs that pop off the mask's border, rise, drift backward and shrink away.
+// Cartoon smoke: the border line itself smokes. Round puffs are born right on the line, all the way round,
+// move outward, rise, drift backward and shrink away. They're clipped to outside the mask, so they never
+// cover the face.
 //
 // Deliberately not realistic, and very cheap: at most ~36 puffs, each one flat-filled circle with a soft
 // outline, drawn straight onto the picture (no blur, no offscreen layer, no per-pixel work).
@@ -8,7 +10,7 @@
 const MAX_PUFFS = 36;
 
 export class Smoke {
-  constructor({ rate = 9, fill = 'rgba(196, 188, 204, 1)', edge = 'rgba(150, 140, 162, 1)', opacity = 0.3 } = {}) {
+  constructor({ rate = 12, fill = 'rgba(196, 188, 204, 1)', edge = 'rgba(150, 140, 162, 1)', opacity = 0.3 } = {}) {
     this.rate = rate; // puffs per second across the whole border
     this.fill = fill;
     this.edge = edge;
@@ -57,19 +59,23 @@ export class Smoke {
     const bx = (f.right?.[0] ?? 1) * side;
     const by = (f.right?.[1] ?? 0) * side;
 
-    // Emit from the upper two-thirds of the border (puffs rise; the chin doesn't smoke).
+    // Emit evenly along the whole border line (weighted by segment length).
+    let total = 0;
+    const segLen = border.map((p, i) => {
+      const q = border[(i + 1) % n];
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      total += l;
+      return l;
+    });
     this.carry += this.rate * dt * (f.present ? 1 : 0.4);
     while (this.carry >= 1) {
       this.carry -= 1;
       if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
-      let a;
-      let b;
-      let tries = 0;
-      do {
-        const i = Math.floor(this.rand() * n);
-        a = border[i];
-        b = border[(i + 1) % n];
-      } while (a[1] > cy + ied * 0.4 && ++tries < 6);
+      let pick = this.rand() * total;
+      let i = 0;
+      while (i < n - 1 && pick > segLen[i]) pick -= segLen[i++];
+      const a = border[i];
+      const b = border[(i + 1) % n];
       const k = this.rand();
       const x = a[0] + (b[0] - a[0]) * k;
       const y = a[1] + (b[1] - a[1]) * k;
@@ -78,12 +84,12 @@ export class Smoke {
       const nl = Math.hypot(nx, ny) || 1;
       nx /= nl;
       ny /= nl;
-      const speed = ied * (0.25 + 0.2 * this.rand());
+      const speed = ied * (0.35 + 0.25 * this.rand());
       this.puffs.push({
         x,
         y,
-        vx: nx * speed * 0.6 + bx * bk * ied * 0.8,
-        vy: ny * speed * 0.4 + by * bk * ied * 0.8 - ied * (0.5 + 0.25 * this.rand()),
+        vx: nx * speed + bx * bk * ied * 0.8,
+        vy: ny * speed + by * bk * ied * 0.8 - ied * (0.35 + 0.2 * this.rand()),
         age: 0,
         life: 1.3 + this.rand() * 0.9,
         size: ied * (0.09 + 0.06 * this.rand()),
@@ -92,6 +98,12 @@ export class Smoke {
     }
 
     ctx.save();
+    // Only outside the mask: the line smokes outward, the face stays clear.
+    ctx.beginPath();
+    ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    border.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.clip('evenodd');
     ctx.lineWidth = Math.max(1, ied * 0.025);
     ctx.strokeStyle = this.edge;
     ctx.fillStyle = this.fill;

@@ -211,15 +211,21 @@ export function headAnchor(ref, topo, pad) {
   const cx = (minX + maxX) / 2;
   // Ears: a little below the eye line, at the outline's edge there (and its depth).
   const earY = 0.25;
-  const sides = [-1, 1].map((sg) => {
+  const earIds = [-1, 1].map((sg) => {
     let best = null;
     for (const id of oval) {
       if ((ref[id * 3] - cx) * sg <= 0) continue;
-      if (!best || Math.abs(ref[id * 3 + 1] - earY) < Math.abs(ref[best * 3 + 1] - earY)) best = id;
+      if (best == null || Math.abs(ref[id * 3 + 1] - earY) < Math.abs(ref[best * 3 + 1] - earY)) best = id;
     }
-    return best == null ? [cx + sg, earY, 0.6] : [ref[best * 3] + sg * pad, earY, ref[best * 3 + 2]];
+    return best;
   });
+  const sides = earIds.map((id, i) => (id == null ? [cx + (i ? 1 : -1), earY, 0.6] : [ref[id * 3] + (i ? 1 : -1) * pad, ref[id * 3 + 1], ref[id * 3 + 2]]));
   return {
+    pad,
+    // The dots each thing is pinned to (props: the top of the face outline; ears: the outline's edge at ear height).
+    topId,
+    earIds,
+    topRef: [ref[topId * 3], ref[topId * 3 + 1] - pad, ref[topId * 3 + 2]],
     cx,
     half: (maxX - minX) / 2 + pad,
     top: ref[topId * 3 + 1] - pad, // the top of the border line
@@ -230,7 +236,34 @@ export function headAnchor(ref, topo, pad) {
 
 /** A generic head for the preview before the camera starts. */
 export function previewAnchor() {
-  return { cx: 0, half: 1.16, top: -1.15, zTop: 0, ears: [[-1.16, 0.25, 0.35], [1.16, 0.25, 0.35]] };
+  return { cx: 0, half: 1.16, top: -1.15, zTop: 0, ears: [[-1.16, 0.25, 0.35], [1.16, 0.25, 0.35]], pad: 0 };
+}
+
+/**
+ * How far (in picture pixels) the head pose puts each pinned part away from its actual dot this frame.
+ * The mask is drawn from the dots (smoothed, expressions boosted), so we shift each part onto its dot.
+ * @returns { prop: [dx, dy], ears: [[dx, dy], [dx, dy]] }
+ */
+export function pinOffsets(H, f) {
+  const P = (p) => [
+    f.head3d.A[0][0] * p[0] + f.head3d.A[0][1] * p[1] + f.head3d.A[0][2] * p[2] + f.head3d.t[0],
+    f.head3d.A[1][0] * p[0] + f.head3d.A[1][1] * p[1] + f.head3d.A[1][2] * p[2] + f.head3d.t[1],
+  ];
+  const dotAt = (id) => [f.pts[id * 3], f.pts[id * 3 + 1]];
+  const padPx = H.pad * f.ied;
+  // Top: the top dot pushed up by the margin (that's the top of the border line).
+  const top = dotAt(H.topId);
+  const topActual = [top[0] + f.up[0] * padPx, top[1] + f.up[1] * padPx];
+  const topPred = P(H.topRef);
+  const ears = H.earIds.map((id, i) => {
+    if (id == null) return [0, 0];
+    const sg = i ? 1 : -1;
+    const d = dotAt(id);
+    const actual = [d[0] + f.right[0] * sg * padPx, d[1] + f.right[1] * sg * padPx];
+    const pred = P(H.ears[i]);
+    return [actual[0] - pred[0], actual[1] - pred[1]];
+  });
+  return { prop: [topActual[0] - topPred[0], topActual[1] - topPred[1]], ears };
 }
 
 // ---------- the models ----------
@@ -389,6 +422,7 @@ uniform vec3 uT;
 uniform mat3 uLocal;  // a part's own motion (spin, sway) about uPivot
 uniform vec3 uPivot;
 uniform vec3 uOff;
+uniform vec2 uPix;     // shift in picture pixels: pins a part to its dot
 uniform vec2 uSize;
 uniform float uDepth;
 uniform float uOutline;
@@ -398,6 +432,7 @@ void main() {
   vec3 q = uLocal * (aPos - uPivot) + uPivot + uOff;
   vec3 n = normalize(uN * (uLocal * aNor));
   vec3 p = uA * q + uT + n * uOutline;
+  p.xy += uPix;
   vN = n;
   vC = aCol;
   gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, clamp((p.z - uT.z) / uDepth, -1.0, 1.0), 1.0);
@@ -455,7 +490,7 @@ export function createPropRenderer(width, height) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   const U = (n) => gl.getUniformLocation(prog, n);
   const u = {};
-  for (const n of ['uA', 'uN', 'uT', 'uLocal', 'uPivot', 'uOff', 'uSize', 'uDepth', 'uOutline', 'uInk', 'uInkColor', 'uSkin', 'uPattern']) u[n] = U(n);
+  for (const n of ['uA', 'uN', 'uT', 'uLocal', 'uPivot', 'uOff', 'uPix', 'uSize', 'uDepth', 'uOutline', 'uInk', 'uInkColor', 'uSkin', 'uPattern']) u[n] = U(n);
   const attrs = { pos: gl.getAttribLocation(prog, 'aPos'), nor: gl.getAttribLocation(prog, 'aNor'), col: gl.getAttribLocation(prog, 'aCol') };
   const uint = gl.getExtension('OES_element_index_uint');
 
@@ -489,7 +524,7 @@ export function createPropRenderer(width, height) {
     return g;
   }
 
-  function render(groups, pose, style, t) {
+  function render(groups, pose, style, t, pix = () => [0, 0]) {
     gl.viewport(0, 0, width, height);
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
@@ -520,6 +555,7 @@ export function createPropRenderer(width, height) {
       gl.uniformMatrix3fv(u.uLocal, false, colMajor(local));
       gl.uniform3fv(u.uPivot, g.pivot);
       gl.uniform3fv(u.uOff, off);
+      gl.uniform2fv(u.uPix, pix(g));
       for (const [name, loc] of Object.entries(attrs)) {
         if (loc < 0) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, g.bufs[name]);
@@ -546,16 +582,16 @@ export function createPropRenderer(width, height) {
   return {
     canvas,
     /** Draw the two ears (floating, bobbing). Returns the canvas to draw behind the mask. */
-    ears(H, pose, style, t) {
+    ears(H, pose, style, t, earPix = null) {
       const groups = groupsFor(`ears|${keyOf(H)}`, () => buildEars(H).map((g) => ({ ...g, anim: 'earbob' })));
-      return render(groups, pose, style, t);
+      return render(groups, pose, style, t, (g) => (earPix ? earPix[g.side < 0 ? 0 : 1] : [0, 0]));
     },
     /** Draw a head prop. Returns the canvas to draw on top of the mask, or null for none. */
-    prop(id, H, pose, style, t) {
+    prop(id, H, pose, style, t, pix = null) {
       if (!id || id === 'none') return null;
       const groups = groupsFor(`prop:${id}|${keyOf(H)}`, () => buildProp(id, H));
       if (!groups.length) return null;
-      return render(groups, pose, style, t);
+      return render(groups, pose, style, t, () => pix ?? [0, 0]);
     },
   };
 }
