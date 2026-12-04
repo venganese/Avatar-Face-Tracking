@@ -127,11 +127,3 @@ footer a { color: inherit; }
   background: #fff4d6; border: 2px solid #e8b931; font-weight: 600; color: #5a4300;
 }
 
-/* Hairstyle picker: chips next to Start camera. Pick before going live (works live too). */
-.start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: flex-end; }
-.hair-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.hair-picker label { position: relative; cursor: pointer; }
-.hair-picker input { position: absolute; opacity: 0; pointer-events: none; }
-.hair-picker label { padding: 6px 12px; border: 2px solid var(--ink); border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--card); }
-.hair-picker label:has(input:checked) { background: var(--ink); color: var(--bg); }
-.hair-picker label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }

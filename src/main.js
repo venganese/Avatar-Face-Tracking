@@ -2,7 +2,6 @@
 
 import { createAvatarStream } from './avatar-stream.js';
 import { drawWaiting, drawBadge } from './avatars.js';
-import { createHairRenderer } from './hair3d.js';
 import { startLoopbackCall } from './call-demo.js';
 
 // If the browser mixes a cached older index.html with newer code (GitHub Pages caches for ~10 min), a control
@@ -72,43 +71,6 @@ function recordResult(result, now, vw, vh) {
   }
 }
 
-// ---------- hairstyle (chosen before starting) ----------
-
-let previewHair = null;
-try {
-  previewHair = createHairRenderer(avatarCanvas.width, avatarCanvas.height);
-} catch {
-  /* no WebGL: no 3D hair */
-}
-if (!previewHair) {
-  const picker = document.getElementById('hairPicker');
-  if (picker) {
-    picker.title = '3D hair needs WebGL, which this browser has turned off.';
-    for (const input of picker.querySelectorAll('input')) input.disabled = true;
-  }
-}
-
-function currentHair() {
-  return document.querySelector('input[name="hair"]:checked')?.value ?? 'none';
-}
-try {
-  const saved = localStorage.getItem('avatar-hair');
-  const input = saved && document.querySelector(`input[name="hair"][value="${CSS.escape(saved)}"]`);
-  if (input) input.checked = true;
-} catch {
-  /* storage unavailable: start with None */
-}
-for (const input of document.querySelectorAll('input[name="hair"]')) {
-  input.addEventListener('change', () => {
-    const id = currentHair();
-    try {
-      localStorage.setItem('avatar-hair', id);
-    } catch {
-      /* fine */
-    }
-  });
-}
-
 // ---------- status ----------
 
 function setStatus(message, kind = '') {
@@ -140,7 +102,7 @@ function explain(err) {
 function idle(now) {
   if (!idleRunning) return;
   const ctx = avatarCanvas.getContext('2d');
-  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Pick your hair, then press “Start camera”', now / 1000, previewHair ? { id: currentHair(), renderer: previewHair } : null);
+  drawWaiting(ctx, avatarCanvas.width, avatarCanvas.height, currentAvatar, 'Press “Start camera”', now / 1000);
   if ($('badge').checked) drawBadge(ctx, avatarCanvas.width, avatarCanvas.height);
   requestAnimationFrame(idle);
 }
@@ -219,7 +181,6 @@ async function start() {
       ears: $('ears').checked,
       smoke: $('smoke').checked,
       realMouth: $('realMouth').checked,
-      hair: currentHair(),
       tracker: window.AVATAR_TEST_TRACKER, // only set by automated tests
       onStatus: (m) => setStatus(m),
       onFrame: (f, result, info) => {
@@ -249,7 +210,7 @@ async function start() {
   idleRunning = false;
   $('camPlaceholder').hidden = true;
   for (const id of ['recenter', 'record', 'call']) $(id).disabled = false;
-  $('startButtons').hidden = true; // the hair is chosen before starting
+  $('startButtons').hidden = true;
   window.avatarSession = session;
   if (!session.supportsRealShadows) {
     $('realShadows').checked = false;

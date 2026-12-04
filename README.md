@@ -142,7 +142,7 @@ avatar.recenter();         // re-capture your neutral face
 avatar.stop();
 ```
 
-Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `smoke` (default true), `realMouth` (default true), `hair` (a 3D hairstyle: `'none'`, `'spiky'`, `'quiff'`, `'curls'`, `'afro'`, `'topknot'`, `'spacebuns'`, `'mohawk'`, `'long'`, `'bob'`, `'braids'`; default `'none'`), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
+Options: `avatar`, `width`, `height`, `fps` (default 60), `smoothness` (0..1, default 0.35), `expressiveness` (default 2.5), `pattern` (default true), `ears` (default true), `smoke` (default true), `realMouth` (default true), `padding` (inches, default 0.25), `mirror`, `badge`, `wireframe`, `shadows`, `realShadows` (0..1, default 0), `audio` (add your mic to `stream`,
 passed straight through, never analysed; default `true`), `renderer` (`'auto'` | `'webgl'` | `'2d'`),
 `cameraStream` / `micStream` (bring your own), `video` / `canvas` (show them in your UI), `onStatus`,
 `onFrame(frame, result, info)`, and `tracker` (advanced: plug in your own dot source).
@@ -221,7 +221,6 @@ src/mesh-renderer.js   lights the mesh, stretches the skin over it, adds real sh
 src/lipsync.js         the mouth, drawn from the lip dots (opening; drawn teeth/tongue as the fallback)
 src/real-mouth.js      your real mouth through the opening, with a cartoon (posterize) filter
 src/avatars.js         the avatar: skin, head + padding, eyes, brows
-src/hair3d.js          3D cartoon hair (WebGL): 10 styles, posed like your head, toon-lit, drawn behind the mask
 src/smoke.js           smoke rising off the border and drifting backward (cheap puff sprites)
 src/smoothing.js       One Euro filter
 src/call-demo.js       loopback WebRTC call used by "Start test call"
