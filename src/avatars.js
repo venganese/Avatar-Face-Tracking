@@ -665,49 +665,64 @@ function paintPattern(ctx, T, K, ref, topo, st) {
  * Drawn before the head so the head's border covers where they attach.
  */
 function drawEars(ctx, f, topo, o, pad, st) {
-  const { pts, ied } = f;
+  const { ied } = f;
   const U = (x, y) => (x - o.cx) * f.up[0] + (y - o.cy) * f.up[1];
   const R = (x, y) => (x - o.cx) * f.right[0] + (y - o.cy) * f.right[1];
-  // Height of the eyes and the nose tip, along the head's "up".
+  // Height of the eye corners along the head's "up" (corners don't move when you blink).
   let eyeU = 0;
   let count = 0;
-  for (const ids of topo.eyes) {
-    for (const id of ids) {
-      eyeU += U(pts[id * 3], pts[id * 3 + 1]);
+  for (const arcs of topo.eyeArcs) {
+    if (!arcs) continue;
+    for (const id of [arcs.upper[0], arcs.upper[arcs.upper.length - 1]]) {
+      eyeU += U(f.pts[id * 3], f.pts[id * 3 + 1]);
       count++;
     }
   }
   if (!count) return;
   eyeU /= count;
-  const noseU = U(pts[f.noseTip * 3], pts[f.noseTip * 3 + 1]);
-  const span = Math.max(eyeU - noseU, ied * 0.4);
-  const height = span * 1.75;
-  const centreU = noseU + span * 0.55;
+  // Real ears run from about brow height to the bottom of the nose: centre a little below the
+  // eye line, about one eye-distance tall. Sized from the eye distance, so nods and expressions
+  // don't make them grow and shrink.
+  const centreU = eyeU - ied * 0.25;
   const head = paddedPoints(o, pad);
+  const n = head.length;
+  const state = (topo.earState ??= {});
 
   for (const side of [-1, 1]) {
-    // Where the border is at the ear's height on this side.
-    let best = null;
-    let bestD = Infinity;
-    for (const [x, y] of head) {
-      if (Math.sign(R(x, y)) !== side) continue;
-      const d = Math.abs(U(x, y) - centreU);
-      if (d < bestD) {
-        bestD = d;
-        best = [x, y];
-      }
+    // Exactly where the border crosses the ear's height on this side (slides along the border
+    // smoothly instead of snapping from dot to dot).
+    let edge = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const [x0, y0] = head[i];
+      const [x1, y1] = head[(i + 1) % n];
+      const u0 = U(x0, y0) - centreU;
+      const u1 = U(x1, y1) - centreU;
+      if (u0 * u1 > 0 || u0 === u1) continue;
+      const t = u0 / (u0 - u1);
+      const r = R(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t) * side;
+      if (r > edge) edge = r;
     }
-    if (!best) continue;
+    if (!Number.isFinite(edge)) continue;
     // Turning towards screen-right shows more of the screen-left ear, and vice versa.
-    const show = clamp(1 - side * f.turn * 0.9, 0, 1.4);
-    if (show < 0.08) continue;
+    const showNow = clamp(1 - side * f.turn * 0.9, 0, 1.3);
+    // A little smoothing, in head-relative terms (so the ears stay attached when you move fast).
+    const prev = state[side];
+    const k = prev ? 0.35 : 1;
+    const cur = {
+      edge: prev ? prev.edge + (edge - prev.edge) * k : edge,
+      show: prev ? prev.show + (showNow - prev.show) * k : showNow,
+    };
+    state[side] = cur;
+    if (cur.show < 0.08) continue;
     const tuck = ied * 0.16;
-    const ox = best[0] - f.right[0] * side * tuck;
-    const oy = best[1] - f.right[1] * side * tuck;
+    const [bx, by] = o.to(side * cur.edge, centreU);
+    const ox = bx - f.right[0] * side * tuck;
+    const oy = by - f.right[1] * side * tuck;
+    const span = ied * 0.65; // only used for the ear's height below
     // Ear space: x = outward from the head, y = up.
     const E = (x, y) => [ox + f.right[0] * side * x + f.up[0] * y, oy + f.right[1] * side * x + f.up[1] * y];
     const h = (span * 1.55) / 2;
-    const w = ied * 0.36 * show + tuck;
+    const w = ied * 0.32 * cur.show + tuck;
 
     ctx.save();
     ctx.lineJoin = 'round';

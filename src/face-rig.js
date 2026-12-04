@@ -322,8 +322,16 @@ export class FaceRig {
 
     // A few handy measurements, all taken straight from the dots.
     const F = (id) => [this.face[id * 3], this.face[id * 3 + 1], this.face[id * 3 + 2]];
-    let nose = 0;
-    for (let i = 1; i < this.n; i++) if (this.face[i * 3 + 2] < this.face[nose * 3 + 2]) nose = i;
+    // Nose tip: picked once from your neutral face (re-picking every frame can flip between
+    // neighbouring dots and make anything that uses it jump).
+    if (this.noseVersion !== this.referenceVersion) {
+      const src = this.reference ?? this.face;
+      let best = 0;
+      for (let i = 1; i < this.n; i++) if (src[i * 3 + 2] < src[best * 3 + 2]) best = i;
+      this.noseId = best;
+      this.noseVersion = this.referenceVersion;
+    }
+    const nose = this.noseId;
     const refNoseX = this.reference ? this.reference[nose * 3] : 0;
     let mouthArea = 0;
     const inner = topo.lipsInner;
